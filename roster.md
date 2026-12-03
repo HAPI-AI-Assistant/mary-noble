@@ -1,0 +1,23 @@
+# Roster — Mary Noble
+
+> Authoritative list of everything that belongs to this project: codebases, notes, external links.
+
+---
+
+## Codebases
+
+- **[Face](../Face/)** — the previous working version (FastAPI server, Electron HUD + TalkingHead avatar, Kokoro TTS, faster-whisper STT, HOVER browser panels). Registered in place, not moved. Its hover-panel/macOS-display implementation is hard-won experience — reuse it. SPEC §14 maps it to the ideal architecture.
+
+## Notes
+
+- [SPEC.md](./SPEC.md) — system specification, ideal version, Draft v0.2 (2026-12-03). The authoritative design document.
+
+## External resources
+
+- https://chatgpt.com/g/g-p-69643efd27208191bfccc3782a6c749a-hapi/project — H.A.P.I. ChatGPT project
+- https://github.com/orgs/HAPI-AI-Assistant/repositories — HAPI-AI-Assistant GitHub org
+- `/Users/nemesgyadam/Code/HAPI` — local HAPI code directory (from AI/H.A.P.I..md curator note)
+
+---
+
+Parent: [AI/Assistant](../roster.md)

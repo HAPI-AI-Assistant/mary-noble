@@ -1,0 +1,32 @@
+# macOS
+.DS_Store
+._*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node
+node_modules/
+dist/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Runtime data (lives outside the repo by design; guard against accidents)
+*.db
+*.db-wal
+*.db-shm
+
+# Workshop scratch (top-level only; kernel/workshop/ is source)
+/.worktrees/
+
+# Logs
+*.log
