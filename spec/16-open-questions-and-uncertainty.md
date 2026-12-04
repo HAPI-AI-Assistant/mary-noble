@@ -1,0 +1,61 @@
+# 16 — Open Questions and Uncertainty Register
+
+Status: **Started at Gate 1** (collects what docs 00 and 01 raised; extended by every later doc) · 2026-12-03 · Owner: Adam Gy. Nemes · Requirement prefix: n/a
+
+Nothing in this file is decided. Each question has a **proposed default** that docs 02–15 are written against; if you answer differently, the affected docs are revised, not patched.
+
+## 1. SPEC §15 decisions carried forward (already yours)
+
+Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./README.md). None is re-opened here.
+
+## 2. New questions raised by the detailed spec
+
+| # | Question | Raised in | Proposed default | Alternatives | Why it matters | Your decision |
+|---|---|---|---|---|---|---|
+| Q17 | How is the kernel really protected from the Zone 1 core? | 00 §3.2 | `uchg` on an *installed copy* + `core.sb` denies write/`chflags`/UDS access to the kernel tree | dedicated macOS user `_face_kernel`; `uchg` only (weak) | `uchg` alone is clearable by any same-user process, including an edited core | — |
+| Q18 | Who renders and accepts approvals? | 00 §9 | **A**: T3 only via Zone 0 approver panel or Telegram; T1/T2 via HUD | **B** approver panel for T2+T3; **C** HUD for all | A self-edited shell could forge approvals | — |
+| Q19 | Kernel language | 00 §2.2 | Python 3.12, Swift helper brokers Keychain | Swift kernel | attack surface, signing, Keychain ACLs vs build speed | — |
+| Q20 | Kernel model gateway (all model calls via kernel) | 00 §4 ARC-012 | Yes | direct calls from core (then §5.3 enforcement is only as good as the unedited core) | sensitivity routing, "which model saw what", budget caps, key custody | — |
+| Q21 | Swift helper is Zone 0 (human-edit-only) | 00 §2.2 | Yes | Zone 1 helper (then TCC grants are exposed to self-edits) | adding a sense = you edit Swift | — |
+| Q22 | Bus auth: per-boot token + Origin check; plain browser tab disallowed | 00 §6.3 | Yes | keep open loopback | legacy `/ws` is drivable by any local web page | — |
+| Q23 | Egress proxy for workers and coder | 00 §4 ARC-013 | Yes | trust manifest `network` field only | `sandbox-exec` can't allowlist hostnames | — |
+| Q24 | Microphone ownership | 00 §17 | Swift helper (indicator + kill switch in Zone 0) | Electron renderer (as today) | privacy invariants should not live in self-editable code | — |
+| Q25 | Audit purge allowed? | 01 §14.2 | procedure exists, human-only, never automatic, requires archive | never purge | "auditable forever" vs size/privacy | — |
+| Q26 | Standing orders cover T1 only | 01 DAT-040 | Yes | allow T2 with narrow constraints | auto-sending/deleting on a standing order is the risk SPEC §9 avoids | — |
+| Q27 | `new_feature` changes never auto-merge | 01 DAT-103 | Yes | allow when small | keeps the lane to maintenance-type changes | — |
+| Q28 | Retention: activity 14 d raw, conversations 90 d raw | 01 §14 | as listed | different numbers | privacy vs usefulness | — |
+| Q29 | Taint = kernel-observed ∪ core-claimed | 01 DAT-030 | Yes | core-claimed only | core can't launder external content | — |
+
+## 3. Uncertainty register
+
+Carried from SPEC §16: **U1** local model quality · **U2** self-edit reliability · **U3** sandbox strength · **U4** TCC/signing UX · **U5** OCR battery · **U6** prompt injection · **U7** review fatigue · **U8** auto-merge vs principles · **U9** Telegram control channel · **U10** wake word false accepts · **U11** filler tolerance. Unchanged; see SPEC §16 for text.
+
+New from the detailed spec:
+
+| ID | Uncertainty | Raised in | Mitigation / how we'd find out | Owner |
+|---|---|---|---|---|
+| U12 | Keychain ACLs by code signature work cleanly for a signed Swift binary, awkwardly for a Python kernel | 00 §17 | Spike in Phase 0 (WP0.x): store/read a secret from kernel and helper under the ACL; measure prompts | Adam decides signing approach |
+| U13 | Can the helper/renderer capture mic while a call app holds it? affects Q15 auto-mute | 00 §17 | Spike: Zoom/Meet + wake word armed | Adam |
+| U14 | Kernel-observed taint is incomplete for content that enters via paths not routed through the kernel (e.g. pasted web text in a vault note) | 01 §17 | `trust` in memory frontmatter; spec in 06; red-team scenario in evals | Adam |
+| U15 | Hash chain proves tamper-after-the-fact, not a compromised writer | 01 §17 | Optional external anchoring of chain head | Adam (opt-in) |
+| U16 | `x-redact` marking depends on capability authors | 01 §17 | Static check warns on secret-looking arg names (08) | Adam |
+| U17 | Sandbox cost on Python worker cold start (≤300 ms budget) | 00 §13 | Measure in Phase 0; warm pool for builtins if missed | Adam |
+| U18 | Can 40 changed lines (Q14) express a meaningful maintenance change, or will the lane never open? | 01 §8 | Track in the first 20 workshop runs | Adam |
+
+## 4. Contradictions or tensions with SPEC.md v0.2 found so far
+
+SPEC.md is not edited by this directory; these are for you to rule on.
+
+| # | Tension | Where | Suggested resolution |
+|---|---|---|---|
+| T1 | SPEC §4.1 lists kernel contents without a model gateway; §5.3 requires "router records which model saw what" | SPEC §4.1 vs §5.3 | Add gateway to Zone 0 list (Q20) |
+| T2 | SPEC §8.5 says kernel is un-editable "by the guarded", Q7 chooses `uchg`, which a same-user process can clear | SPEC §8.5/Q7 | Q17 |
+| T3 | SPEC §8.2.6 puts approval cards in the HUD (Zone 1) while §3.4 says the guard cannot be edited by the guarded | SPEC §8.2 vs §3 | Q18 |
+| T4 | SPEC §11 lists "Browser panels (HOVER)" as Phase 1 T1, but HOVER's control API (`127.0.0.1:8791`) is unauthenticated | SPEC §11, Hover/AGENTS.md | `hover.browser` must add a shared-secret header in HOVER before Phase 1 ships (14) |
+| T5 | SPEC §6 S3 puts wake word in Phase 5 yet §5.5 barge-in/voice loop is Phase 0 | SPEC §17 | Barge-in via push-to-talk first; wake word later (04) |
+| T6 | SPEC §9 says standing order makes T1 auto; §8.2.8 says probation runs T1 as T2 — consistent, but an auto-merge-lane change to a *probation* capability is ambiguous | SPEC §8.2/§8.3 | auto-merge never applies to capabilities still in probation (08) |
+
+## 5. How this file is maintained
+
+- Each later doc appends its own new Q/U entries here in the same table shapes, with the doc id in "Raised in".
+- A question moves to "decided" only when you say so; the decision is then written into SPEC §15 (by you) and the matrix in the README is updated.
