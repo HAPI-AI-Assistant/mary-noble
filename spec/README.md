@@ -51,7 +51,7 @@ Style: tables over prose, one fact per line, uncertainty written next to the cla
 | 15 | roadmap-and-wbs | work packages P0–P5 with human gates | planned |
 | 16 | open-questions-and-uncertainty | new Qs, extended U-register | **started** (collects findings from 00/01 now) |
 
-**Review gate (decided by Adam):** only 00 and 01 are written before you review. Everything else builds on their contracts.
+**Review gate (decided by Adam):** 00 and 01 were reviewed and the open questions decided on 2026-12-03. Docs 02+ build on the decided contracts.
 
 ## 4. Doc template (every subsystem doc)
 
@@ -121,9 +121,9 @@ Status · version · owner · SPEC trace
 | Q10/Q13 | Mac + Telegram; Telegram full-trust but no `personal` data | 11, 00 §4 |
 | Q11 | Names | this README |
 
-## 7. Findings already raised by the detailed work
+## 7. Findings raised by the detailed work — decided at Gate 1 (2026-12-03)
 
-These changed or extended SPEC.md assumptions. They are **not decided**; they are on the Gate 1 agenda. Full text in [16](./16-open-questions-and-uncertainty.md) and in the cited doc.
+These changed or extended SPEC.md assumptions. Adam decided all of them on 2026-12-03; outcomes in [16](./16-open-questions-and-uncertainty.md) §2, accepted risks in its §3.1 ledger.
 
 | ID | Finding (short) | Doc |
 |---|---|---|

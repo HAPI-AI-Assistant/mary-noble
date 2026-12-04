@@ -58,12 +58,12 @@ Out of scope here: what each subsystem does inside (docs 02–12).
 
 | Process | Zone | Language | Started by | Listens on | Restart owner | Notes |
 |---|---|---|---|---|---|---|
-| `face-kernel` | 0 | Python 3.12 **[OPEN-Q19]** | launchd LaunchAgent `ai.face.kernel` (KeepAlive) | UDS `kernel-ui.sock` (0600) | launchd | Tiny by rule: no model logic, no UI, no business logic. Also contains the model gateway, egress proxy, worker spawner, workshop runner, watchdog as in-process modules. |
+| `face-kernel` | 0 | Python 3.12 (decided Q19) | launchd LaunchAgent `ai.face.kernel` (KeepAlive) | UDS `kernel-ui.sock` (0600) | launchd | Tiny by rule: no model logic, no UI, no business logic. Also contains the model gateway, egress proxy, worker spawner, workshop runner, watchdog as in-process modules. |
 | `face-core` | 1 | Python 3.12 | kernel | WS `127.0.0.1:8000/bus` + static files [FACE-LEGACY] | kernel watchdog | The brain. Runs under macOS sandbox profile `core.sb` (§3.3). No secrets. Cannot spawn capability workers or reach the network directly. |
 | `face-voice` | 1 | Python 3.12 | kernel | none (inherited socketpair to core) | kernel | STT (faster-whisper), TTS (Kokoro), ack cache playback assets. Split from core for crash isolation and RAM control **[ASSUMPTION]**. |
 | `face-shell` | 1 | Electron 33+ | launchd LaunchAgent `ai.face.shell` | none | launchd | One window, one renderer, one avatar [FACE-LEGACY]. Connects to the bus. |
 | `face-approver` | 0 | Swift (AppKit) | kernel on demand | none (connects to `kernel-ui.sock`) | kernel | Kernel-owned approval surface for T3 (and T2 if Q18-B). See §9. |
-| `face-helper` | 0 | Swift | kernel | none (two inherited socketpairs: `read`, `act`) | kernel | Holds macOS privacy grants (TCC): EventKit, Accessibility, Screen Recording, Microphone. Zone 0 because grants attach to its code signature **[OPEN-Q21]**. |
+| `face-helper` | 0 | Swift | kernel | none (two inherited socketpairs: `read`, `act`) | kernel | Holds macOS privacy grants (TCC): EventKit, Accessibility, Screen Recording, Microphone. Zone 0 because grants attach to its code signature (decided Q21). |
 | `face-telegram` | 0 (approval path) / 1 (chat path) | Python 3.12 | kernel | none; outbound HTTPS to Telegram only | kernel | See doc 11. Approval transport is Zone 0; conversational relay is Zone 1 code behind it. **[ASSUMPTION]** |
 | capability worker | 2 | any (Python default) | kernel, one per call | none (inherited socketpair) | n/a (short-lived) | Sandboxed, token-scoped, no secrets unless the manifest grants them. |
 | coder | — | Devin CLI (external) | kernel workshop runner | none | n/a | Write allowlist = one worktree. No network except its vendor endpoint via egress proxy. |
@@ -91,7 +91,7 @@ SPEC §4.1 defines the zones. This section says what *enforces* them. A rule wit
 
 ### 3.2 The kernel install model **[OPEN-Q17]**
 
-Problem found: SPEC Q7 chose `chflags uchg` + separate dir. `uchg` is a user-immutable flag; **any process running as the same macOS user can clear it** (`chflags nouchg`) unless something stops it. `face-core` runs as that user and is Zone 1 (self-editable). So `uchg` alone protects the kernel from *accidents*, not from a core that has been edited to remove it. SPEC Q7 already notes it does not stop malware as your user; the new point is that the *assistant's own core* is in the same position.
+Problem found: SPEC Q7 chose `chflags uchg` + separate dir. **(Q17 decided 2026-12-03: the design below — uchg + sandbox denial — is adopted.)** `uchg` is a user-immutable flag; **any process running as the same macOS user can clear it** (`chflags nouchg`) unless something stops it. `face-core` runs as that user and is Zone 1 (self-editable). So `uchg` alone protects the kernel from *accidents*, not from a core that has been edited to remove it. SPEC Q7 already notes it does not stop malware as your user; the new point is that the *assistant's own core* is in the same position.
 
 Design that keeps Q7 and closes the gap:
 
@@ -103,14 +103,14 @@ Design that keeps Q7 and closes the gap:
 | ARC-007 | Repo `kernel/` changes made by FACE are inert until installed. The workshop MUST reject (not flag) any diff touching `kernel/**`, `helpers/macos/**`, or `**/*.sb` (see protected paths, doc 02). |
 | ARC-008 | A kernel self-test at every start verifies: installed manifest hash matches, `uchg` set, sandbox profiles for children loaded. Mismatch → kernel refuses to start the core and notifies Adam. |
 
-Residual risk, stated plainly: malware or a human-approved bad change running **outside** these sandboxes as your user can still defeat Zone 0. Alternative (stronger, more work): a dedicated macOS user `_face_kernel` owning `FACE-Kernel/`. Default here: sandbox + uchg; the dedicated user is left as an upgrade path. **[OPEN-Q17]** (answer needed at Gate 1).
+Residual risk, stated plainly: malware or a human-approved bad change running **outside** these sandboxes as your user can still defeat Zone 0. Alternative (stronger, more work): a dedicated macOS user `_face_kernel` owning `FACE-Kernel/`. Default here: sandbox + uchg; the dedicated user is left as an upgrade path. (decided Q17: this model).
 
 ### 3.3 Sandbox profiles
 
 | Profile | Applies to | Writes allowed | Network | Notes |
 |---|---|---|---|---|
 | `core.sb` | `face-core`, `face-voice` | `FACE/` data dir, vault `Life/FACE/`, logs | loopback only; UDS to kernel (inherited fd only) | cloud calls go through kernel model gateway |
-| `worker.sb` | capability worker | worker temp dir + manifest-declared paths | UDS to kernel egress proxy only (inherited fd) | `network = [...]` in manifest is enforced by the proxy, not by the sandbox **[OPEN-Q23]** |
+| `worker.sb` | capability worker | worker temp dir + manifest-declared paths | binary allow/deny outbound (Q23: no per-host runtime enforcement) | `network` hosts in manifest enforced at activation review only |
 | `coder.sb` | Devin CLI | exactly one worktree + its own temp | egress proxy only, vendor hosts | no read of `FACE-Kernel/`, no Keychain |
 
 `sandbox-exec` is deprecated but functional; strength against a malicious (as opposed to buggy) component is **[U-03]**. `ARC-009`: sandbox profiles MUST be generated by kernel code from the policy file, not hand-assembled by core.
@@ -143,13 +143,13 @@ Residual risk, stated plainly: malware or a human-approved bad change running **
 | **BUS** | shell ⇄ core | WebSocket `ws://127.0.0.1:8000/bus` | token + Origin check (§6.3) | both |
 | **KUI** | approver/shell(approval)/CLI ⇄ kernel | UDS `kernel-ui.sock`, framed JSON-RPC | session token minted by kernel, delivered to approver at spawn; shell/CLI get a token file readable only by the user (`FACE-Kernel/run/ui.token`, denied to core by `core.sb`) | both |
 | **TG** | face-telegram ⇄ Telegram | outbound HTTPS | bot token (Keychain, kernel-held); chat allowlist = Adam's user ID | both |
-| **EGRESS** | worker/coder/model gateway ⇄ internet | via kernel egress proxy | per-call token → host allowlist from manifest | outbound |
+| **EGRESS** | worker/coder/gateway ⇄ internet | direct (workers: binary allow/deny per manifest; Q23) | — | outbound |
 
 **ARC-011 — Trust labels travel with data.** Every item of context handed to a model or a capability carries `trust ∈ {user, own_memory, external}` and `sensitivity ∈ {secret, personal, public}` (01 §2). Labels are set at the *source* (senses, capability output declarations, user input), never by the model.
 
-**ARC-012 — Model gateway [OPEN-Q20].** All model calls (local and cloud) go through `model.complete/stream` on the kernel. The kernel (a) holds cloud API keys, (b) refuses a request whose max `sensitivity` exceeds the route's allowance under current policy (Q3: `personal` → cloud only for sources the user opted in), (c) appends a `ModelCallRecord` ("which model saw what", SPEC §5.3), (d) enforces monthly budget caps (SPEC §18). Routing *choice* stays in core (Zone 1); *enforcement* is in the kernel. Cost: one extra local hop (target < 5 ms). **Without this, SPEC §5.3's guarantee is only as strong as the unedited core.**
+**ARC-012 — Model gateway (Q20 decided 2026-12-03: yes).** All model calls (local and cloud) go through `model.complete/stream` on the kernel. The kernel (a) holds cloud API keys, (b) refuses a request whose max `sensitivity` exceeds the route's allowance under current policy (Q3: `personal` → cloud only for sources the user opted in), (c) appends a `ModelCallRecord` ("which model saw what", SPEC §5.3), (d) enforces monthly budget caps (SPEC §18). Routing *choice* stays in core (Zone 1); *enforcement* is in the kernel. Cost: one extra local hop (target < 5 ms). **The gateway itself needs network access; it is the one kernel component allowed outbound, restricted to configured model endpoints as far as the kernel's own launch environment allows.**
 
-**ARC-013 — Egress proxy [OPEN-Q23].** Workers and the coder have no direct network. The kernel runs a forward proxy reachable only via their inherited fd. It enforces host allowlists from the manifest, logs every request (host, bytes, call-id) to audit, and strips secrets from logs.
+**ARC-013 — Worker network model (Q23 decided 2026-12-03: no egress proxy — Adam accepted the trade-off).** A worker's network is **binary**: if its manifest `network` list is non-empty, the sandbox allows outbound networking; if empty, the sandbox denies all networking. The `network` host list is enforced **only as a contract reviewed at activation** (static check in the workshop), not at runtime: a network-capable worker can technically reach any host. No per-request egress audit exists. This trade-off was made knowingly by the client and is recorded in doc 16. The coder's network stays limited to its vendor endpoints as far as `coder.sb` can express it (IP/port level).
 
 **ARC-014 — Telegram content rule (Q13).** Events with `sens = personal` MUST NOT be delivered to `face-telegram`. Enforcement is at the bus-to-Telegram filter *and* re-checked in the kernel for approval prompts: prompt text for Telegram is built from `ApprovalRequest.summary_public` (01 §9), never from raw args.
 
@@ -238,7 +238,7 @@ Commands:
 
 | ID | Requirement |
 |---|---|
-| ARC-021 | **Auth [OPEN-Q22].** Bus handshake MUST present `Sec-WebSocket-Protocol: face.bus.v1, token.<hex>` where the token is minted by the kernel per boot. The Electron main process reads it from `FACE/run/bus.token` (0600) and exposes it to the page via `faceShell.getBusToken()`. [FACE-LEGACY: today's `/ws` has no auth and no Origin check; any web page open in any browser could drive the assistant.] |
+| ARC-021 | **Auth (Q22 decided 2026-12-03: yes).** Bus handshake MUST present `Sec-WebSocket-Protocol: face.bus.v1, token.<hex>` where the token is minted by the kernel per boot. The Electron main process reads it from `FACE/run/bus.token` (0600) and exposes it to the page via `faceShell.getBusToken()`. [FACE-LEGACY: today's `/ws` has no auth and no Origin check; any web page open in any browser could drive the assistant.] |
 | ARC-022 | The core MUST reject WebSocket upgrades whose `Origin` is neither absent (native client) nor the core's own origin. |
 | ARC-023 | A plain browser tab (no token) MUST NOT be able to connect. A `--dev-open-bus` flag may relax this on loopback in a dev build only; it MUST NOT be settable by the core at runtime. |
 | ARC-024 | **Ordering.** Per-connection FIFO. Events sharing a `turn` are delivered in emission order. |
@@ -373,7 +373,7 @@ Design:
 | ARC-032 | **Payload binding.** `ApprovalRequest` carries `payload_hash = sha256(canonical(call or diff))`. `approval.respond` MUST include the same hash; the kernel verifies it against what it stored. A decision for a different payload is rejected. |
 | ARC-033 | **Single use + expiry.** Each request has `nonce` and `expires_at`; a decision is consumed once. Default expiry: 10 min for T1-ask/T2, 24 h for T3 workshop proposals. |
 | ARC-034 | **Kernel renders the facts.** The kernel (not core/shell) generates `summary_plain`, `summary_public` and the *diff/payload fields*; any surface displays those, not text supplied by the model. Model-authored explanation is shown *separately*, labelled "Mary says". |
-| ARC-035 | **Who may approve what.** Recommended policy (option **A**): T1-ask and T2 via HUD card, approver panel, or Telegram; **T3 only via the Zone 0 approver panel or Telegram** (Q13: Telegram is full-trust). Options: **B** approver panel for T2+T3 (safer, more friction); **C** HUD for all (simplest; relies on review of shell edits). |
+| ARC-035 | **Who may approve what.** Recommended policy (option **A**): T1-ask and T2 via HUD card, approver panel, or Telegram; **T3 only via the Zone 0 approver panel or Telegram** (Q13: Telegram is full-trust). **(Q18 decided 2026-12-03: option A.)** Options B/C were rejected. |
 | ARC-036 | **Shell self-edits are fenced.** Paths implementing approval UI in `shell/` MUST be excluded from the auto-merge lane (doc 08) and flagged `high-attention` in the approval card for any change touching them. |
 | ARC-037 | The approver panel MUST work in safe mode (§5.5). |
 | ARC-038 | Optional step-up: Touch ID / password via LocalAuthentication for T3 on the approver panel **[ASSUMPTION: off by default; Adam may enable]**. |
@@ -562,13 +562,13 @@ Each cites the requirement(s) it checks. All automated unless marked **M** (manu
 
 | # | Decision | My default if you shrug | Why it matters |
 |---|---|---|---|
-| **Q17** | Kernel protection model | uchg + sandbox denial in `core.sb`; dedicated macOS user later | Without sandbox denial, `uchg` doesn't bind the core |
-| **Q18** | Approval surface | Option A: T3 only via Zone 0 approver panel or Telegram; T1/T2 via HUD | Closes forged-approval path at modest friction |
-| **Q19** | Kernel language | Python 3.12 for velocity; Swift helper brokers Keychain | Swift would shrink attack surface and sign cleanly but slows Phase 0 |
-| **Q20** | Kernel model gateway | **Yes** (adds ~a few hundred LOC to Zone 0) | Makes SPEC §5.3 and budget caps real |
-| **Q21** | Swift helper is Zone 0 | Yes | TCC grants live on its signature; senses API changes need your hand |
-| **Q22** | Bus auth (token + Origin) | Yes | Today's WS is open to any local web page |
-| **Q23** | Egress proxy for workers/coder | Yes | Hostname allowlists can't be done in `sandbox-exec` |
-| **Q24** | Mic ownership (helper vs Electron) | Helper (indicator + kill switch in Zone 0) | Privacy invariants shouldn't live in self-editable code |
+| **Q17 ✓** | Kernel protection model | **decided: uchg + sandbox denial** | — |
+| **Q18 ✓** | Approval surface | **decided: option A** | — |
+| **Q19 ✓** | Kernel language | **decided: Python 3.12**; Swift helper brokers Keychain (U12 spike in Phase 0) | — |
+| **Q20 ✓** | Kernel model gateway | **decided: yes** | — |
+| **Q21 ✓** | Swift helper is Zone 0 | **decided: yes** | — |
+| **Q22 ✓** | Bus auth | **decided: yes** | — |
+| **Q23 ✓** | Egress proxy | **decided: NO — Adam accepted weaker enforcement** (see ARC-013) | — |
+| **Q24 ✓ decided** | Mic ownership | ~~Helper~~ → **Electron shell (Adam's choice, 2026-12-03)** | Privacy invariants for the mic (indicator, kill switch, auto-mute) live in Zone 1 self-editable code. Accepted risk, recorded in 16: a bad self-edit of the shell could weaken mic privacy UX; mitigations are review of shell edits (ARC-036) and the wake-word path still being helper-owned (push-to-talk is unaffected). |
 
-None of these is decided until you say so; docs 02–16 will be written against the defaults and updated if you choose differently.
+Q17–Q23 decided by Adam on 2026-12-03 as marked ✓. Q24 also decided (see row above).

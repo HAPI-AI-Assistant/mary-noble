@@ -2,7 +2,7 @@
 
 Status: **Started at Gate 1** (collects what docs 00 and 01 raised; extended by every later doc) · 2026-12-03 · Owner: Adam Gy. Nemes · Requirement prefix: n/a
 
-Nothing in this file is decided. Each question has a **proposed default** that docs 02–15 are written against; if you answer differently, the affected docs are revised, not patched.
+**Q17–Q29 were decided by Adam on 2026-12-03** (Gate 1 review). Outcomes are recorded in the rightmost column. Where a decision weakens a default protection, the accepted risk is restated plainly in §3.1 below — visible, not smoothed.
 
 ## 1. SPEC §15 decisions carried forward (already yours)
 
@@ -12,19 +12,31 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 
 | # | Question | Raised in | Proposed default | Alternatives | Why it matters | Your decision |
 |---|---|---|---|---|---|---|
-| Q17 | How is the kernel really protected from the Zone 1 core? | 00 §3.2 | `uchg` on an *installed copy* + `core.sb` denies write/`chflags`/UDS access to the kernel tree | dedicated macOS user `_face_kernel`; `uchg` only (weak) | `uchg` alone is clearable by any same-user process, including an edited core | — |
-| Q18 | Who renders and accepts approvals? | 00 §9 | **A**: T3 only via Zone 0 approver panel or Telegram; T1/T2 via HUD | **B** approver panel for T2+T3; **C** HUD for all | A self-edited shell could forge approvals | — |
-| Q19 | Kernel language | 00 §2.2 | Python 3.12, Swift helper brokers Keychain | Swift kernel | attack surface, signing, Keychain ACLs vs build speed | — |
-| Q20 | Kernel model gateway (all model calls via kernel) | 00 §4 ARC-012 | Yes | direct calls from core (then §5.3 enforcement is only as good as the unedited core) | sensitivity routing, "which model saw what", budget caps, key custody | — |
-| Q21 | Swift helper is Zone 0 (human-edit-only) | 00 §2.2 | Yes | Zone 1 helper (then TCC grants are exposed to self-edits) | adding a sense = you edit Swift | — |
-| Q22 | Bus auth: per-boot token + Origin check; plain browser tab disallowed | 00 §6.3 | Yes | keep open loopback | legacy `/ws` is drivable by any local web page | — |
-| Q23 | Egress proxy for workers and coder | 00 §4 ARC-013 | Yes | trust manifest `network` field only | `sandbox-exec` can't allowlist hostnames | — |
-| Q24 | Microphone ownership | 00 §17 | Swift helper (indicator + kill switch in Zone 0) | Electron renderer (as today) | privacy invariants should not live in self-editable code | — |
-| Q25 | Audit purge allowed? | 01 §14.2 | procedure exists, human-only, never automatic, requires archive | never purge | "auditable forever" vs size/privacy | — |
-| Q26 | Standing orders cover T1 only | 01 DAT-040 | Yes | allow T2 with narrow constraints | auto-sending/deleting on a standing order is the risk SPEC §9 avoids | — |
-| Q27 | `new_feature` changes never auto-merge | 01 DAT-103 | Yes | allow when small | keeps the lane to maintenance-type changes | — |
-| Q28 | Retention: activity 14 d raw, conversations 90 d raw | 01 §14 | as listed | different numbers | privacy vs usefulness | — |
-| Q29 | Taint = kernel-observed ∪ core-claimed | 01 DAT-030 | Yes | core-claimed only | core can't launder external content | — |
+| Q17 | How is the kernel really protected from the Zone 1 core? | 00 §3.2 | `uchg` on an *installed copy* + `core.sb` denies write/`chflags`/UDS access to the kernel tree | dedicated macOS user `_face_kernel`; `uchg` only (weak) | `uchg` alone is clearable by any same-user process, including an edited core | **uchg + sandbox denial** |
+| Q18 | Who renders and accepts approvals? | 00 §9 | **A**: T3 only via Zone 0 approver panel or Telegram; T1/T2 via HUD | **B** approver panel for T2+T3; **C** HUD for all | A self-edited shell could forge approvals | **A: T3 approver panel/Telegram** |
+| Q19 | Kernel language | 00 §2.2 | Python 3.12, Swift helper brokers Keychain | Swift kernel | attack surface, signing, Keychain ACLs vs build speed | **Python** |
+| Q20 | Kernel model gateway (all model calls via kernel) | 00 §4 ARC-012 | Yes | direct calls from core (then §5.3 enforcement is only as good as the unedited core) | sensitivity routing, "which model saw what", budget caps, key custody | **Yes, gateway** |
+| Q21 | Swift helper is Zone 0 (human-edit-only) | 00 §2.2 | Yes | Zone 1 helper (then TCC grants are exposed to self-edits) | adding a sense = you edit Swift | **Yes, Zone 0** |
+| Q22 | Bus auth: per-boot token + Origin check; plain browser tab disallowed | 00 §6.3 | Yes | keep open loopback | legacy `/ws` is drivable by any local web page | **Yes, token + Origin** |
+| Q23 | Egress proxy for workers and coder | 00 §4 ARC-013 | Yes | trust manifest `network` field only | `sandbox-exec` can't allowlist hostnames | **NO proxy — accepted weaker enforcement** |
+| Q24 | Microphone ownership | 00 §17 | Swift helper (indicator + kill switch in Zone 0) | Electron renderer (as today) | privacy invariants should not live in self-editable code | **Electron shell (mic in Zone 1)** |
+| Q25 | Audit purge allowed? | 01 §14.2 | procedure exists, human-only, never automatic, requires archive | never purge | "auditable forever" vs size/privacy | **human-only purge with archive** |
+| Q26 | Standing orders cover T1 only | 01 DAT-040 | Yes | allow T2 with narrow constraints | auto-sending/deleting on a standing order is the risk SPEC §9 avoids | **narrow T2 allowed** |
+| Q27 | `new_feature` changes never auto-merge | 01 DAT-103 | Yes | allow when small | keeps the lane to maintenance-type changes | **small features may auto-merge** |
+| Q28 | Retention: activity 14 d raw, conversations 90 d raw | 01 §14 | as listed | different numbers | privacy vs usefulness | **14 d / 90 d** |
+| Q29 | Taint = kernel-observed ∪ core-claimed | 01 DAT-030 | Yes | core-claimed only | core can't launder external content | **brain-only** |
+
+## 3.1 Accepted-risk ledger (decisions that consciously weakened a default)
+
+These are **client decisions**, honored as made. They are listed here so a future reader — including Adam — sees the trade-off explicitly rather than discovering it. No re-asking; this is a record.
+
+| Decision | What you gain | What you gave up | Partial mitigation left |
+|---|---|---|---|
+| Q23: no egress proxy | less build cost, simpler | per-website enforcement for capability network use — a network-capable skill can technically reach any host, and there is no per-request network log | network is still binary off-by-default per capability; manifest host list is checked at activation review; you approve each skill personally |
+| Q24: mic in the face app | cheaper, same as prototype | the mic-live indicator and auto-mute are enforced by self-editable code | shell edits are high-attention in review (ARC-036); wake-word path still helper-owned when it arrives; push-to-talk unaffected |
+| Q29: brain-only content tagging | simpler, cheaper | the anti-manipulation seatbelt depends on the brain staying unedited — a bad self-edit could mislabel outside content as safe | capability outputs the kernel runs are still tagged external by the kernel; injection red-team scenarios in the eval suite measure it |
+| Q26: narrow T2 standing orders | convenience (e.g. "may email these 3 people") | irreversible/visible actions can happen without per-act approval within the narrow scope | constraints are machine-checked; tainted context still forces a per-act confirmation; every use is logged with the order id |
+| Q27: features in auto-merge lane | faster self-improvement | the lane's blast radius is bigger than "maintenance only" | ≤40 lines, ≤3/day, no new permissions/hosts/deps, no high Challenger findings, post-hoc digest + one-click revert, kill switch |
 
 ## 3. Uncertainty register
 
@@ -36,11 +48,11 @@ New from the detailed spec:
 |---|---|---|---|---|
 | U12 | Keychain ACLs by code signature work cleanly for a signed Swift binary, awkwardly for a Python kernel | 00 §17 | Spike in Phase 0 (WP0.x): store/read a secret from kernel and helper under the ACL; measure prompts | Adam decides signing approach |
 | U13 | Can the helper/renderer capture mic while a call app holds it? affects Q15 auto-mute | 00 §17 | Spike: Zoom/Meet + wake word armed | Adam |
-| U14 | Kernel-observed taint is incomplete for content that enters via paths not routed through the kernel (e.g. pasted web text in a vault note) | 01 §17 | `trust` in memory frontmatter; spec in 06; red-team scenario in evals | Adam |
+| U14 | Brain-only taint (Q29) is incomplete for content that enters via paths not routed through the kernel (e.g. pasted web text in a vault note) | 01 §17 | `trust` in memory frontmatter; spec in 06; red-team scenario in evals | Adam |
 | U15 | Hash chain proves tamper-after-the-fact, not a compromised writer | 01 §17 | Optional external anchoring of chain head | Adam (opt-in) |
 | U16 | `x-redact` marking depends on capability authors | 01 §17 | Static check warns on secret-looking arg names (08) | Adam |
 | U17 | Sandbox cost on Python worker cold start (≤300 ms budget) | 00 §13 | Measure in Phase 0; warm pool for builtins if missed | Adam |
-| U18 | Can 40 changed lines (Q14) express a meaningful maintenance change, or will the lane never open? | 01 §8 | Track in the first 20 workshop runs | Adam |
+| U18 | Can 40 changed lines (Q14) express a meaningful change, or will the lane never open? | 01 §8 | Track in the first 20 workshop runs | Adam |
 
 ## 4. Contradictions or tensions with SPEC.md v0.2 found so far
 

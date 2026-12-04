@@ -435,7 +435,7 @@ Capability folder files beyond the manifest (SPEC §8.1) are specified in 07: `r
 
 | ID | Rule |
 |---|---|
-| DAT-030 | The kernel **computes taint itself**: `taint = claimed_context ∪ kernel_observed`, where kernel-observed = outputs of capabilities with `output_trust = external` earlier in the same `conv`/`task`, plus any S1 screen-text items the kernel saw pass through the helper-read path. Core cannot clear taint, only add. **[ASSUMPTION]** |
+| DAT-030 | **Taint is labelled by the core (brain-only). (Q29 decided 2026-12-03 — Adam chose this over kernel-enforced tagging.)** The kernel trusts the `trust`/`sensitivity` labels the core puts on each context item. Honest consequence, recorded in 16: this is the cheaper design, but the prompt-injection seatbelt (§7.1 step 7) is exactly as strong as the unedited core — a self-edit could mislabel external content. Partial mitigation kept: outputs of capabilities whose manifest declares `output_trust = external` are tagged `external` **by the kernel** at result time regardless of what the core claims (the kernel owns output labelling since it runs the worker). |
 | DAT-031 | An `ActionRecord` is written **before** the worker runs (`status = "started"`) and a second record (`status ∈ ok|error|denied|…`) after; both are chained. A crash mid-call leaves `started` with no completion, surfaced on restart as `interrupted` (ARC-018). |
 | DAT-032 | `args` in an `ActionRecord` are stored as given if sensitivity ≤ personal; secrets never reach `args` (they are resolved inside the worker). A capability MAY mark argument paths as `redact` in its input schema (`x-redact: true`); those are stored as `"[redacted:<sha256-prefix>]"`. |
 | DAT-033 | `approval.mode ∈ { auto_t0, standing_order, human, none_denied }`; `human` always includes `approval_id`; `standing_order` always includes `so_` id; a record violating this fails validation. |
@@ -635,11 +635,11 @@ Capability folder files beyond the manifest (SPEC §8.1) are specified in 07: `r
 
 ## 7. StandingOrder and the decision procedure (SPEC §9)
 
-A standing order is a **scoped, expiring pre-approval** for **T1 only** (DAT-040). T2/T3 are never auto-approved by a standing order.
+A standing order is a **scoped, expiring pre-approval**. **(Q26 decided 2026-12-03: standing orders may cover narrow T2.)** T3 is never auto-approved by a standing order.
 
 | ID | Rule |
 |---|---|
-| DAT-040 | `scope.tier_max` is the constant `T1`. |
+| DAT-040 | `scope.tier_max` is `T1` or `T2` (Q26). `T3` is impossible. A `tier_max = T2` order MUST have at least one constraint, and the kernel renders its card with a `high_attention` flag. |
 | DAT-041 | `expires_at` is mandatory; maximum lifetime by default 90 days **[ASSUMPTION]**; renewal is a new order (new approval). |
 | DAT-042 | `constraints` are machine-evaluated predicates over the call args (JSON Pointer + op). An order with no constraints on a capability that has user-visible side effects is rejected at creation with a plain-language warning ("this lets me create *any* event"). |
 | DAT-043 | Narrowing/revoking an order is instant (user word via `policy.narrow` or CLI); creating or widening requires a T3 approval. |
@@ -664,7 +664,7 @@ A standing order is a **scoped, expiring pre-approval** for **T1 only** (DAT-040
       "type": "object", "additionalProperties": false, "required": ["capabilities", "tier_max"],
       "properties": {
         "capabilities": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z0-9_.*]+$" } },
-        "tier_max": { "const": "T1" },
+        "tier_max": { "enum": ["T1", "T2"] },
         "constraints": {
           "type": "array",
           "items": {
@@ -710,7 +710,7 @@ A standing order is a **scoped, expiring pre-approval** for **T1 only** (DAT-040
 
 ### 7.1 Decision procedure (normative; implemented in 02)
 
-Inputs: `CallRequest`, manifest, current policy, standing orders, probation state, taint.
+Inputs: `CallRequest`, manifest, current policy, standing orders, probation state, taint (core-labelled, DAT-030).
 
 | Step | Check | Outcome |
 |---|---|---|
@@ -723,14 +723,15 @@ Inputs: `CallRequest`, manifest, current policy, standing orders, probation stat
 | 7 | `taint = true` and `effective_risk ≥ T1` | **ask human** (`policy.tainted_context`), standing orders ignored |
 | 8 | `effective_risk = T1` and unexpired standing order matches all constraints | **auto** (`standing_order`) |
 | 9 | otherwise | **ask human** (`human`) |
-| 10 | `effective_risk = T2` | **always ask human**, exact payload shown (never auto) |
+| 10 | `effective_risk = T2` and unexpired standing order with `tier_max = T2` matches all constraints | **auto** (`standing_order`) — Q26; exact payload still logged |
+| 11 | otherwise (`effective_risk = T2` with no matching order) | **always ask human**, exact payload shown |
 
-Probation + standing order: step 4 raises T1→T2, so step 8 cannot apply; the call asks each time (SPEC §8.2.8).
+Probation + standing order: step 4 raises T1→T2; a `tier_max = T1` order no longer matches (the probation tier exceeds it), so the call asks each time (SPEC §8.2.8). A `tier_max = T2` order would technically match — the kernel MUST NOT allow probation capabilities to use any standing order (they always ask), enforced in the kernel beyond this table.
 
 ### 7.2 Properties the kernel tests must prove (QUA)
 
-1. No path through steps 1–10 reaches execution for `effective_risk ≥ T2` without `approval.mode = human`.
-2. Taint can only be set, never cleared, by core-supplied data (DAT-030).
+1. No path through steps 1–11 reaches execution for `effective_risk = T2` without either `approval.mode = human` or a matching `tier_max = T2` standing order; T3 never executes on a standing order.
+2. Capability outputs declared `output_trust = external` are tagged external by the kernel even if the core claims otherwise (DAT-030).
 3. A decision for payload hash `H` cannot execute a call whose canonical payload hashes to `H' ≠ H` (ARC-032).
 
 ---
@@ -1534,9 +1535,9 @@ CREATE VIRTUAL TABLE vec_chunk USING vec0(embedding float[384]);
 
 | Data | Store | Default retention | Deleted by | Who may change default |
 |---|---|---|---|---|
-| Raw activity events (S0/S1) | `timeline.db` | **14 days** [ASSUMPTION] | daily job after roll-up; `face wipe` | Adam (policy `senses.raw_retention_days`, narrowing instant, lengthening = T3) |
+| Raw activity events (S0/S1) | `timeline.db` | **14 days** (decided Q28) | daily job after roll-up; `face wipe` | Adam (policy `senses.raw_retention_days`, narrowing instant, lengthening = T3) |
 | Activity summaries | `timeline.db` | until Adam deletes | Adam / `face wipe` | Adam |
-| Conversations/turns | `timeline.db` | 90 days raw [ASSUMPTION], then Summarizer roll-up | daily job | Adam |
+| Conversations/turns | `timeline.db` | 90 days raw (decided Q28), then Summarizer roll-up | daily job | Adam |
 | Doer tasks, suggestions | `timeline.db` | 90 days | daily job | core config |
 | Vector index | `index/` | rebuildable | rebuild | — |
 | Semantic memory | vault (git) | until Adam rejects/deletes | Adam; Mary only sets `rejected` | Adam |
@@ -1567,7 +1568,7 @@ DAT-098: purge is **T3**, human-only, Zone 0. It is the only code path allowed t
 | DAT-100 | `WorkshopProposal` is a *state record*; each stage change also appends a `workshop_stage` audit record. |
 | DAT-101 | `protected_paths_touched = true` ⇒ stage is forced to `rejected` before `review` (ARC-007). |
 | DAT-102 | `lane = "auto_merge"` is only valid if `auto_merge.eligible = true` **at the moment of merge**, recomputed by the kernel, not taken from the proposal. |
-| DAT-103 | **Change kind** for the track record (Q14: "same kind approved ≥ N times") = `(zone, path_prefix, change_class)`. `path_prefix` = first two path segments of the dominant changed file (e.g. `core/persona`); `change_class` ∈ `prompt_tweak | bugfix | schema_compat | ui_text | refactor | new_feature`. Changes of class `new_feature` are **never** auto-merge eligible **[ASSUMPTION]**. |
+| DAT-103 | **Change kind** for the track record (Q14: "same kind approved ≥ N times") = `(zone, path_prefix, change_class)`. `path_prefix` = first two path segments of the dominant changed file (e.g. `core/persona`); `change_class` ∈ `prompt_tweak | bugfix | schema_compat | ui_text | refactor | new_feature`. **(Q27 decided 2026-12-03: `new_feature` is NOT excluded from the auto-merge lane)** — small features may auto-merge if all other lane criteria hold. The size and track-record gates are the only guardrails; recorded in 16. |
 | DAT-104 | `SelfEditRecord` stores the prompt hash, model, diff hash, Challenger report ref, and Adam's decision (SPEC §13 last bullet). |
 | DAT-105 | **Probation** is state on the capability (`capabilities/<id>/.state.json`, kernel-owned) not in the manifest: `{uses_remaining, graduated_at?}`. |
 
@@ -1739,10 +1740,10 @@ The script is **not** part of the shipped system and is not committed unless you
 
 ## 17. Assumptions, uncertainty, open items
 
-**Assumptions:** probation default 5 uses; standing-order max lifetime 90 days; kernel-observed taint set (DAT-030); `new_feature` never auto-merges (DAT-103); change-kind = `(zone, path_prefix, change_class)`; embedding dim 384; conversation raw retention 90 days; OCR text stored scrubbed up to 8 KiB; forward-only migrations.
+**Assumptions:** probation default 5 uses; standing-order max lifetime 90 days; kernel-owned output labelling only (DAT-030, Q29); change-kind = `(zone, path_prefix, change_class)`; embedding dim 384; conversation raw retention 90 days; OCR text stored scrubbed up to 8 KiB; forward-only migrations.
 
 **Uncertainty:**
-- **[U-14] (new)** *Taint completeness.* Kernel-observed taint only sees what passes through it (capability outputs, helper-read). External content arriving through a path core does not route via the kernel (e.g. core reading a vault note that contains pasted web text) is labelled by core's own judgement. Mitigation: vault notes imported from external sources carry `trust=external` in frontmatter (to specify in 06). Not proven complete.
+- **[U-14] (new)** *Taint completeness.* Q29 decided brain-only labelling: all taint tagging is core-judged except kernel-owned capability-output labels. External content arriving through any path is `external` only if the core labels it so. Mitigation: vault notes imported from external sources carry `trust=external` in frontmatter (to specify in 06); red-team eval scenarios (12) measure how often injected content gets mislabelled. Accepted residual risk, owner: Adam.
 - **[U-15] (new)** *Hash-chain protects against tamper after the fact, not against a compromised writer.* The kernel is the sole writer; if the kernel is bypassed by malware as the user, the chain can be rewritten from genesis. Optional hardening: periodically anchor the head hash somewhere outside the machine (private repo / email to self). Not in scope unless you want it.
 - **[U-16] (new)** `x-redact` for args relies on capability authors marking it; a generated capability could forget. The workshop static check (08) should warn on string args named like `password|token|secret|key`.
 
@@ -1754,10 +1755,10 @@ The script is **not** part of the shipped system and is not committed unless you
 
 Beyond the OPEN-Q17…Q24 in [00 §18](./00-architecture-and-contracts.md):
 
-| # | Decision | My default if you shrug |
+| # | Decision | Outcome (2026-12-03, Adam) |
 |---|---|---|
-| Q25 | Audit log: allow human-only purge (§14.2), or never purge | provide procedure, never automatic |
-| Q26 | Standing orders may only cover T1 (DAT-040) | yes; T2 always asks |
-| Q27 | `new_feature` changes never auto-merge (DAT-103) | yes |
-| Q28 | Raw conversation retention (90 d) and activity (14 d) | as listed |
-| Q29 | Taint: kernel unions its own observation with core's claim (DAT-030) | yes |
+| Q25 ✓ | Audit purge | **human-only procedure exists, never automatic, requires archive** (§14.2 as written) |
+| Q26 ✓ | Standing order tier scope | **may cover narrow T2** — schema and decision procedure updated above |
+| Q27 ✓ | `new_feature` in auto-merge lane | **allowed** — DAT-103 updated |
+| Q28 ✓ | Retention | **14 d activity / 90 d conversations** as written |
+| Q29 ✓ | Taint labelling | **brain-only** — DAT-030 rewritten; residual risk recorded in 16 |
