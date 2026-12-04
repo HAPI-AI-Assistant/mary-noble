@@ -8,11 +8,12 @@ Last updated: `2026-12-03`
 
 ## Phase
 
-Current: **discovery** (spec drafted, no new code yet; prior working version exists at `AI/Assistant/Face`)
+Current: **specification** — detailed spec complete (spec/00–16, Draft v0.1). Gate 1 approved; all gate questions Q17–Q29 decided. Ready for Phase 0 implementation pending your go.
 
 ## Next step
 
-- [ ] Phase 0 — Foundation (SPEC §17): capability registry + manifest format + kernel `execute()` + audit log + approval cards in the HUD; port existing `hud`/`browser` tools onto it; Talker/Doer split + voice loop.
+- [ ] Your go-ahead on the detailed spec (or corrections) — then Phase 0 per `spec/15-roadmap-and-wbs.md` (P0.1 scaffolding first).
+- [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, session location, vault location, hotkey — none blocking spec acceptance.
 
 ## Blockers
 
@@ -26,6 +27,9 @@ Current: **discovery** (spec drafted, no new code yet; prior working version exi
   - U7/U8: auto-merge lane and review fatigue unproven.
 
 ## Recent decisions
+
+- 2026-12-03 — Gate 1 of detailed spec approved. Q17–Q29 decided (kernel protection uchg+sandbox; T3 approvals kernel-owned; Python kernel; model gateway yes; helper human-only; bus auth yes; no egress proxy; mic owned by Electron shell; audit purge human-only; narrow T2 standing orders; small features may auto-merge; retention 14d/90d; taint tagging brain-only). Owner: Adam.
+- 2026-12-03 — Detailed specification written: spec/00–16 (17 docs). Decision owner: Adam (review pending).
 
 - 2026-12-03 — Project created from SPEC v0.2. Decision owner: **Adam Gy. Nemes**. Rationale: materialize the ideal-version FACE/Mary Noble spec as a full project under `AI/Assistant`; prior `Face` codebase registered as the previous working version whose hover-panel implementation experience must be reused.
 - 2026-12-03 — Q1–Q16 decided (SPEC §15): auto-merge lane with bounded thresholds (5 prior approvals · ≤40 lines · ≤3/day), Coder = Devin CLI, Challenger = different vendor, per-source cloud opt-in, wake word "Hey Mary" on-device, Mac + Telegram surfaces (no `personal` data to Telegram), v1 scope = calendar/reminders/notes writes.

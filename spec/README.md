@@ -33,23 +33,23 @@ Style: tables over prose, one fact per line, uncertainty written next to the cla
 
 | # | Doc | Covers | Status |
 |---|---|---|---|
-| 00 | [architecture-and-contracts](./00-architecture-and-contracts.md) | zones, processes, channels, event bus, kernel RPC, IDs, errors, versioning, data dirs | **Gate 1 review** |
-| 01 | [data-model](./01-data-model.md) | JSON Schemas, TOML manifests/policy, SQLite DDL, retention | **Gate 1 review** |
-| 02 | kernel | policy engine, approvals, audit chain, secrets, model gateway, sandbox, watchdog | planned (after Gate 1) |
-| 03 | brain | roles, router, tool calling, persona storage | planned |
-| 04 | voice-loop | ack library, Talker⇄Doer handoff, barge-in, wake word, STT/TTS | planned |
-| 05 | senses | Swift helper, S0–S3, denylist, scrubbing, timeline writer | planned |
-| 06 | memory | four memories, vault layout, retrieval | planned |
-| 07 | capabilities | folder contract, worker runtime, undo, MCP, builtin catalogue | planned |
-| 08 | workshop-and-self-edit | 9-step pipeline, Devin CLI, auto-merge lane, rollback | planned |
-| 09 | shell-ui | Electron port, approval cards, inbox, indicators | planned |
-| 10 | proactivity | triggers, budget, morning brief / recap / weekly | planned |
-| 11 | telegram | allowlisted full-trust channel | planned |
-| 12 | quality-and-observability | tests, evals, replay, tracing, `face` CLI | planned |
-| 13 | threat-model | assets, adversaries, mitigations, residual risk | planned |
-| 14 | migration-from-face | file-by-file port map and lessons | planned |
-| 15 | roadmap-and-wbs | work packages P0–P5 with human gates | planned |
-| 16 | open-questions-and-uncertainty | new Qs, extended U-register | **started** (collects findings from 00/01 now) |
+| 00 | [architecture-and-contracts](./00-architecture-and-contracts.md) | zones, processes, channels, event bus, kernel RPC, IDs, errors, versioning, data dirs | reviewed, amended post-gate |
+| 01 | [data-model](./01-data-model.md) | JSON Schemas, TOML manifests/policy, SQLite DDL, retention | reviewed, amended post-gate |
+| 02 | [kernel](./02-kernel.md) | policy engine, approvals, audit chain, secrets, model gateway, sandbox, watchdog | written v0.1 |
+| 03 | [brain](./03-brain.md) | roles, router, tool calling, persona storage | written v0.1 |
+| 04 | [voice-loop](./04-voice-loop.md) | ack library, Talker⇄Doer handoff, barge-in, wake word, STT/TTS | written v0.1 |
+| 05 | [senses](./05-senses.md) | Swift helper, S0–S3, denylist, scrubbing, timeline writer | written v0.1 |
+| 06 | [memory](./06-memory.md) | four memories, vault layout, retrieval | written v0.1 |
+| 07 | [capabilities](./07-capabilities.md) | folder contract, worker runtime, undo, MCP, builtin catalogue | written v0.1 |
+| 08 | [workshop-and-self-edit](./08-workshop-and-self-edit.md) | 9-step pipeline, Devin CLI, auto-merge lane, rollback | written v0.1 |
+| 09 | [shell-ui](./09-shell-ui.md) | Electron port, approval cards, inbox, indicators | written v0.1 |
+| 10 | [proactivity](./10-proactivity.md) | triggers, budget, morning brief / recap / weekly | written v0.1 |
+| 11 | [telegram](./11-telegram.md) | allowlisted full-trust channel | written v0.1 |
+| 12 | [quality-and-observability](./12-quality-and-observability.md) | tests, evals, replay, tracing, `face` CLI | written v0.1 |
+| 13 | [threat-model](./13-threat-model.md) | assets, adversaries, mitigations, residual risk | written v0.1 |
+| 14 | [migration-from-face](./14-migration-from-face.md) | file-by-file port map and lessons | written v0.1 |
+| 15 | [roadmap-and-wbs](./15-roadmap-and-wbs.md) | work packages P0–P5 with human gates | written v0.1 |
+| 16 | [open-questions-and-uncertainty](./16-open-questions-and-uncertainty.md) | new Qs, extended U-register, accepted-risk ledger | updated post-Gate-1 |
 
 **Review gate (decided by Adam):** 00 and 01 were reviewed and the open questions decided on 2026-12-03. Docs 02+ build on the decided contracts.
 
@@ -127,11 +127,4 @@ These changed or extended SPEC.md assumptions. Adam decided all of them on 2026-
 
 | ID | Finding (short) | Doc |
 |---|---|---|
-| OPEN-Q17 | `chflags uchg` alone does not stop the Zone 1 core process (same macOS user) from clearing the flag. Needs core-side sandbox denial and/or a separate user. | 00 §3 |
-| OPEN-Q18 | Approval buttons rendered by the Electron shell (Zone 1, self-editable) can be forged by a modified shell. T3 needs a Zone 0 approver surface. | 00 §4, §9 |
-| OPEN-Q19 | Kernel implementation language (Python vs Swift) | 00 §2 |
-| OPEN-Q20 | Add a **model gateway** to the kernel so sensitivity routing and "which model saw what" cannot be bypassed by a self-edit and API keys never enter the core | 00 §4 |
-| OPEN-Q21 | The Swift helper holds the macOS privacy grants (TCC) and so becomes Zone 0 (human-edit-only) | 00 §2 |
-| OPEN-Q22 | Local WebSocket needs an auth token + Origin check; today's `/ws` has neither | 00 §6 |
-| OPEN-Q23 | Network allowlists for capabilities cannot be enforced by `sandbox-exec` per hostname; route egress through a kernel proxy | 00 §4 |
-| OPEN-Q24 | Microphone ownership: Swift helper (indicator + kill switch in Zone 0) vs Electron renderer (as today) | 00 §17, 04, 05 |
+| Q17–Q24 | **All decided 2026-12-03** — see [16](./16-open-questions-and-uncertainty.md) §2. Short version: kernel protected by uchg+sandbox denial; T3 approvals via kernel-owned approver panel/Telegram; kernel in Python; model gateway yes; helper is Zone 0; bus auth yes; **no egress proxy** (trust manifest — weaker per-site enforcement, accepted); mic owned by the Electron shell | 00, 16 |

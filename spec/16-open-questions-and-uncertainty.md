@@ -26,6 +26,24 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 | Q28 | Retention: activity 14 d raw, conversations 90 d raw | 01 §14 | as listed | different numbers | privacy vs usefulness | **14 d / 90 d** |
 | Q29 | Taint = kernel-observed ∪ core-claimed | 01 DAT-030 | Yes | core-claimed only | core can't launder external content | **brain-only** |
 
+### Questions raised after Gate 1 (by docs 02–15)
+
+| # | Question | Raised in | Proposed default | Your decision |
+|---|---|---|---|---|
+| Q30 | Mail backend: Apple Mail via helper (local, already granted) vs Gmail API (AISecretary heritage, cloud tokens) | 07 §4.8 | Apple Mail via helper first | — needed by Phase 3 |
+| Q31 | Is `spec/` workshop-editable with human approval, or hard-protected? | 08 WRK-003 | hard-protected — specs are your contract | — |
+| Q32 | Where implementation sessions run: this repo directly vs HAPI GitHub org | 15 §12 | this repo directly | — |
+| Q33 | `Life/FACE/` as vault location for memory | 06 §11 | yes, as speced | — |
+| Q34 | Kill-switch hotkey `Control+Alt+M` clash check | 05 §11 | keep unless it clashes | — |
+
+### Spec edits needed (small, mechanical — flagged for transparency)
+
+| # | What | Why | Where |
+|---|---|---|---|
+| E1 | `egress.route[].cost_per_mtok` field added to PolicyFile schema | budget enforcement needs per-model cost (02 §8) | 01 §8 |
+| E2 | `tier_upgrades` rule in CapabilityManifest (e.g. cancel-with-invitees ⇒ T2) | per-call tier upgrade mechanism (07 §4.3) | 01 §5 |
+| E3 | x-redact convention documented in capability input-schema conventions | secret-shaped args (01 §17 U16) | 07 |
+
 ## 3.1 Accepted-risk ledger (decisions that consciously weakened a default)
 
 These are **client decisions**, honored as made. They are listed here so a future reader — including Adam — sees the trade-off explicitly rather than discovering it. No re-asking; this is a record.

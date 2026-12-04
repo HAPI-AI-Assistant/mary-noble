@@ -1753,7 +1753,7 @@ The script is **not** part of the shipped system and is not committed unless you
 
 ## 18. Decisions needed from Adam (Gate 1)
 
-Beyond the OPEN-Q17…Q24 in [00 §18](./00-architecture-and-contracts.md):
+Beyond the questions raised in [00 §18](./00-architecture-and-contracts.md) (all since decided — see [16](./16-open-questions-and-uncertainty.md)):
 
 | # | Decision | Outcome (2026-12-03, Adam) |
 |---|---|---|

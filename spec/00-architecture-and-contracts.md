@@ -89,7 +89,7 @@ SPEC §4.1 defines the zones. This section says what *enforces* them. A rule wit
 | **2 Capabilities** | `capabilities/**` | FACE via workshop | tests + sandbox dry-run + Challenger + Adam; probation |
 | **3 Data & persona** | memory notes, preferences, persona prompt, routines | FACE directly | logged, versioned, revertible |
 
-### 3.2 The kernel install model **[OPEN-Q17]**
+### 3.2 The kernel install model **[DECIDED Q17: uchg + sandbox denial]**
 
 Problem found: SPEC Q7 chose `chflags uchg` + separate dir. **(Q17 decided 2026-12-03: the design below — uchg + sandbox denial — is adopted.)** `uchg` is a user-immutable flag; **any process running as the same macOS user can clear it** (`chflags nouchg`) unless something stops it. `face-core` runs as that user and is Zone 1 (self-editable). So `uchg` alone protects the kernel from *accidents*, not from a core that has been edited to remove it. SPEC Q7 already notes it does not stop malware as your user; the new point is that the *assistant's own core* is in the same position.
 
@@ -121,7 +121,7 @@ Residual risk, stated plainly: malware or a human-approved bad change running **
 |---|---|---|
 | Core cannot run tools directly | no exec of worker binaries allowed by `core.sb`; workers spawn only from kernel | A core edit could add shell calls → tests (`QUA`) assert `core.sb` blocks `execve` of anything outside allowlist |
 | Core never sees secrets | secrets only in Keychain items readable by kernel/helper; never in env or files readable by core | Leak of keys via logs → kernel scrubs logs, never passes keys to core |
-| Cloud calls obey data-class rules | model gateway in kernel (§4, **[OPEN-Q20]**) | Without a gateway, a self-edit could send `personal` data to cloud |
+| Cloud calls obey data-class rules | model gateway in kernel (§4, **[DECIDED Q20: yes]**) | Without a gateway, a self-edit could send `personal` data to cloud |
 | Approvals are human | approval decisions accepted only from `kernel-ui.sock` clients with a valid session (approver / shell / CLI) or Telegram allowlisted user; payload-hash-bound, single-use (§9) | forged approvals |
 | Audit is append-only | kernel is the only writer; SQLite triggers reject UPDATE/DELETE; hash chain (01 §13) | tamper → chain verify fails at start and nightly |
 | Coder confined | `coder.sb` write allowlist | escapes → protected-path diff gate rejects; Adam reviews diff |
@@ -362,7 +362,7 @@ Errors use the model in §10.3. All params/results are JSON-Schema-validated by 
 
 ---
 
-## 9. Approval surface **[OPEN-Q18]**
+## 9. Approval surface **[DECIDED Q18: kernel-owned approver panel/Telegram for T3]**
 
 Problem found: SPEC §8.2 says approval is a "plain-language card" with buttons. If the card and buttons are drawn by `face-shell` (Zone 1, self-editable), a modified shell could render a benign card and send "approve" for a different payload, or auto-approve.
 

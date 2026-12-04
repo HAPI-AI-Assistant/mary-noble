@@ -6,11 +6,14 @@
 
 ## Codebases
 
+- **[Mary Noble spec repo](./)** — this directory is a git repo (branch `main`, not pushed) holding the spec work itself.
+
 - **[Face](../Face/)** — the previous working version (FastAPI server, Electron HUD + TalkingHead avatar, Kokoro TTS, faster-whisper STT, HOVER browser panels). Registered in place, not moved. Its hover-panel/macOS-display implementation is hard-won experience — reuse it. SPEC §14 maps it to the ideal architecture.
 
 ## Notes
 
-- [SPEC.md](./SPEC.md) — system specification, ideal version, Draft v0.2 (2026-12-03). The authoritative design document.
+- [SPEC.md](./SPEC.md) — system specification, ideal version, Draft v0.2 (2026-12-03). The authoritative vision document.
+- [spec/](./spec/README.md) — detailed engineering specification (17 docs, Draft v0.1, 2026-12-03). Gate 1 (00/01) approved; Q17–Q29 decided by Adam. This is the build contract.
 
 ## External resources
 
