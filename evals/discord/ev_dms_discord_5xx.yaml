@@ -1,0 +1,22 @@
+# DMS-T11 — Discord 5xx: exactly one retry, then honest failure, no loop
+id: ev_dms_discord_5xx
+spec_trace: "18 DMS-T11 / DMS-034"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T14:50:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+  discord_seed:
+    behaviour: "fail_500_then_fail"     # fake Discord returns 500 with retry_after on every POST
+  approval_mode: approve
+input:
+  user: "share the terminal on Discord"
+expect:
+  - capability_called: discord.share
+  - discord_post_attempts: 2            # first attempt + exactly one retry — never more
+  - retry_after_honored: true
+  - failure_spoken_plainly: true        # user_message, not traceback (ARC-041)
+  - failure_mentions: "Discord"
+  - audit_has: {outcome: "failed:discord_error"}
+tolerance:
+  say_max_words: 50

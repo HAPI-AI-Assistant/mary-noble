@@ -63,6 +63,8 @@ Exit criteria P1: **SPEC §20.1 verbatim** — dentist scenario works in real li
 | P2.5 suggestion inbox + budget | triggers v1 (calendar, stuck v0), ledger | PRO-T01/02/07 | — |
 | P2.6 EOD recap | second routine | PRO-T05 | — |
 | P2.7 `files.*` + contacts + browser-history | read-first wave | tests green | set files whitelist |
+| P2.8a **DJ spike** (17) | measure local VLM latency/memory on your Mac (U19); verify Spotify desktop notification/AppleScript fields (DJM-013/014); Web API access check (Q35) | DJM-T13 report | pick VLM + handoff mode; answer Q35–Q39 |
+| P2.8b DJ mode build (17) | helper `player.*`, capture lease, Mood Reader/Selector, `dj.*` capabilities, indicator + veto UI | DJM-T01..T15 | one-time DJ envelope approval (T3) |
 
 Exit criteria P2: **SPEC §20.2 verbatim** — "what was I doing before lunch?" gives sourced answer; "what do you know about me" dumps editable memory.
 
@@ -117,6 +119,7 @@ Exit criteria P4: **SPEC §20.4 verbatim** — bad self-edit never leaves dead a
 | P1.4 | vault location confirm | taste |
 | P2.1 | S1 screen-text opt-in | T3/policy |
 | P2.7 | files whitelist | policy |
+| P2.8 | DJ envelope (S2 purpose `dj`, music domain, standing order) | T3 |
 | P3.1 | Devin CLI cost/approach | money |
 | P3.3 | Challenger vendor choice | taste |
 | P3.4/3.6 | capability approvals, Q30 mail | T3 per item |

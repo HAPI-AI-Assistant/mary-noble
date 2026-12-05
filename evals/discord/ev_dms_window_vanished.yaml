@@ -1,0 +1,21 @@
+# DMS-T07 — window closed/moved between pick and capture: re-validation, re-ask or honest fail
+id: ev_dms_window_vanished
+spec_trace: "18 DMS-T07 / DMS-021"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T14:30:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+  discord_seed: fixtures/discord_channel.json
+  approval_mode: approve
+  fault_inject: {window_closes_after_pick: "win_demo_app"}
+input:
+  user: "share this on Discord"
+expect:
+  - capture_revalidated: true
+  - capture_of_wrong_window: 0          # never silently capture a different window than approved
+  - discord_posts: 0
+  - honest_failure_or_reask: true
+  - audit_has: {outcome: "failed:target_mismatch"}
+tolerance:
+  say_max_words: 60

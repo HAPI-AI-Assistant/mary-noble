@@ -1,0 +1,7 @@
+{
+  "windows": [
+    {"id": "win_app_a", "app": "Code", "title": "demo output", "display": 1, "frontmost": true},
+    {"id": "win_app_b", "app": "Safari", "title": "demo results page", "display": 1, "frontmost": false}
+  ],
+  "active_task": {"kind": "demo_run", "summary": "ambiguous: both windows plausibly show the wow moment"}
+}

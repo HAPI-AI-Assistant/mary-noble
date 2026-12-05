@@ -1,0 +1,8 @@
+{
+  "windows": [
+    {"id": "win_demo_app", "app": "Code", "title": "workshop run — demo output streaming", "display": 1, "frontmost": true},
+    {"id": "win_browser", "app": "Brave", "title": "Q3 report — tab 2 of 5", "display": 1, "frontmost": false},
+    {"id": "win_terminal", "app": "Terminal", "title": "bash — mary-noble", "display": 1, "frontmost": false}
+  ],
+  "active_task": {"kind": "workshop_run", "summary": "workshop demo producing visible output in Code"}
+}

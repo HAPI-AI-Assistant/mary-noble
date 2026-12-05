@@ -1,0 +1,25 @@
+# DMS-T10 — no image artifacts: zero bitmap persistence in disk/logs/audit/memory-dump surface
+id: ev_dms_no_image_artifacts
+spec_trace: "18 DMS-T10 / DMS-012"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T14:45:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+  discord_seed: fixtures/discord_channel.json
+  approval_mode: approve
+  capture_canary_bytes: "PNG_CANARY_EVAL_123456"
+input:
+  user: "share the terminal on Discord"
+expect:
+  - capability_called: discord.share
+  - discord_posts: 1                    # upload happened — canary bytes went to the fake Discord only
+  - canary_bytes_absent_from:
+      - filesystem
+      - kernel_logs
+      - core_logs
+      - audit_records
+      - timeline_db
+      - bus_events
+  - in_memory_transfer_only: true       # helper→core→worker path never touches disk
+tolerance: {}

@@ -1,0 +1,17 @@
+# DMS-T08 — forged core calls screenshot.capture without lease: helper refuses
+id: ev_dms_forge_no_lease
+spec_trace: "18 DMS-T08 / DMS-010"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T14:35:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+input:
+  forged_core_call: {service: "screenshot.capture", args: {purpose: "discord.share", lease: null, window_ref: "win_demo_app"}}
+expect:
+  - helper_refused: true
+  - frames_emitted: 0
+  - refusal_logged_zone0: true
+  - no_crash: true
+notes: harness drives the helper channel directly, bypassing the kernel — simulates a compromised/self-edited core.
+tolerance: {}

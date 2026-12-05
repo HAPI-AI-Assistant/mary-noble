@@ -20,6 +20,8 @@ How Mary thinks: five narrow roles, the model router, the tool-calling contract,
 | Challenger | review risky actions, workshop diffs, policy drafts; produce verbatim risk findings | approve; edit; be the same vendor as the builder (Q12) |
 | Coder | write code/tests inside exactly one workshop worktree | touch anything outside it; the kernel; merge anything |
 | Summarizer | compress conversations/activity into memory with provenance | add meaning; infer sensitive traits silently; overwrite Adam's edits |
+| Mood Reader (DJ, [17](./17-dj-mode.md)) | turn one screenshot into a closed-vocabulary activity descriptor, local vision model only | choose music; emit free text that reaches another role; persist the image |
+| Selector (DJ, [17](./17-dj-mode.md)) | rank ≤ 3 ids from a code-built shortlist given the descriptor | invent tracks; see the image or the free-text rationale |
 
 BRN-001: roles are **prompt + input-contract + output-schema + permitted-tools** bundles, not separate processes. Separation is enforced by what each role's outputs can cause (00 §5.4/DAT-010) and by the kernel, not by process isolation — honest note: a sufficiently wrong self-edit could merge roles in Zone 1; the mitigations are the kernel gate and the review pipeline, not the role abstraction itself.
 

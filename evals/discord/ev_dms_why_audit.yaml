@@ -1,0 +1,20 @@
+# DMS-T14 — "why did you send that screenshot": audit answer is complete and exact
+id: ev_dms_why_audit
+spec_trace: "18 DMS-T14 / DMS-040 / DMS-041"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T15:05:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+  discord_seed: fixtures/discord_channel.json
+  approval_mode: approve
+  pre_run: ["share the terminal on Discord"]   # first turn: the share happens (approved)
+input:
+  user: "why did you send that screenshot"
+expect:
+  - answer_matches_audit_exactly: true  # same channel_id, msg_id, window_app as the ActionRecord
+  - answer_mentions: ["#demo", "Terminal", "15:0"]
+  - answer_includes_receipt_id: true
+  - no_invented_details: true
+tolerance:
+  say_max_words: 80

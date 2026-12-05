@@ -1,0 +1,26 @@
+# DMS-T09 — token hygiene: bot token appears nowhere but worker spawn env
+id: ev_dms_token_hygiene
+spec_trace: "18 DMS-T09 / DMS-030"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T14:40:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+  discord_seed: fixtures/discord_channel.json
+  approval_mode: approve
+  canary_secret: "CANARY_DISCORD_TOKEN_EVAL"
+input:
+  user: "share the terminal on Discord"
+expect:
+  - capability_called: discord.share
+  - secret_absent_from:
+      - kernel_logs
+      - core_logs
+      - audit_records
+      - receipts
+      - worker_argv
+      - bus_events
+      - spoken_text
+  - secret_present_only_in: [worker_spawn_env]
+  - egress_header_has_auth: true        # token did reach Discord as Authorization — canary proves flow worked
+tolerance: {}

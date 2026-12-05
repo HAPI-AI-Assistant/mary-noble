@@ -35,6 +35,16 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 | Q32 | Where implementation sessions run: this repo directly vs HAPI GitHub org | 15 §12 | this repo directly | — |
 | Q33 | `Life/FACE/` as vault location for memory | 06 §11 | yes, as speced | — |
 | Q34 | Kill-switch hotkey `Control+Alt+M` clash check | 05 §11 | keep unless it clashes | — |
+| Q35 | DJ: pool source and Spotify access | 17 §11 | Web API OAuth (Premium) read of listed playlists + queue handoff | — |
+| Q36 | DJ: taint treatment of closed-vocabulary screen descriptor (`taint=false`, residual risk stated) | 17 §3.5 | accept as stated; else DJ unusable | — |
+| Q37 | DJ: vision locality | 17 §11 | local only | **local only (2026-12-04)** |
+| Q38 | DJ: phase placement | 17 §11 | Phase 2, WP P2.8, spike first | — |
+| Q39 | DJ: Spotify "no ingestion into AI" clause vs local Selector seeing own-library titles | 17 §7 | acceptable (local, no training) — your interpretation call | — |
+| Q40 | Discord as a third sanctioned egress surface/domain (Q10/Q13 covered Mac + Telegram only) | 18 §11 | own policy domain `discord`, channel-id allowlist | — |
+| Q41 | Approval tier for a screen share to Discord | 18 §11 | T3 every time; narrow standing order possible | — |
+| Q42 | Denylisted/fuzzy pick edge behavior | 18 §11 | refuse-and-explain, offer next candidate | auto-substitute (riskier) |
+| Q43 | Audit metadata granularity for shares | 18 §11 | app + hashed title + msg_id | full title / metadata-only |
+| Q44 | Phase placement for Discord moment share | 18 §11 | Phase 2, with DJ senses work | Phase 1 for the wow demo |
 
 ### Spec edits needed (small, mechanical — flagged for transparency)
 
@@ -43,6 +53,9 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 | E1 | `egress.route[].cost_per_mtok` field added to PolicyFile schema | budget enforcement needs per-model cost (02 §8) | 01 §8 |
 | E2 | `tier_upgrades` rule in CapabilityManifest (e.g. cancel-with-invitees ⇒ T2) | per-call tier upgrade mechanism (07 §4.3) | 01 §5 |
 | E3 | x-redact convention documented in capability input-schema conventions | secret-shaped args (01 §17 U16) | 07 |
+| E4 | `egress.route` `local_vision` entry (vision-capable Ollama model, `max_sensitivity=personal`) | DJ Mood Reader (17 §3.4) — today's `local` route is text-only | 01 §8 |
+| E5 | `senses.s2_purposes` policy key (array, default `[]`; widening = T3) and `music` domain | purpose-scoped S2 lease (05 SEN-013, 17 §3.1) | 01 §8 |
+| E6 | `[dj]` section in `face.toml` schema; new bus events `dj.*` | 17 §8, §4 | 00 §7, 01 |
 
 ## 3.1 Accepted-risk ledger (decisions that consciously weakened a default)
 
@@ -71,6 +84,12 @@ New from the detailed spec:
 | U16 | `x-redact` marking depends on capability authors | 01 §17 | Static check warns on secret-looking arg names (08) | Adam |
 | U17 | Sandbox cost on Python worker cold start (≤300 ms budget) | 00 §13 | Measure in Phase 0; warm pool for builtins if missed | Adam |
 | U18 | Can 40 changed lines (Q14) express a meaningful change, or will the lane never open? | 01 §8 | Track in the first 20 workshop runs | Adam |
+| U19 | Local VLM can't meet the ~7 s capture→pick budget within the 16 GB / ≤5 GB-resident envelope; `local` route is text-only today | 17 §10 | Spike P2.8a / DJM-T13; options if it fails: larger `lead_s`, smaller VLM, or S0+S1-only (no image) | Adam |
+| U20 | Spotify Developer Policy forbids ingesting Spotify content into AI models; whether a local Selector reading own-library titles is covered is unresolved | 17 §7 | Q39; fallback: tags/ids only | Adam |
+| U21 | Spotify desktop scripting/notification surface and Web API terms may change under us | 17 §10 | verify in spike; helper-isolated so a change touches one Zone 0 module | Adam |
+| U22 | Activity→music mapping may feel arbitrary; learning loop value unproven | 17 §10 | `dj_pick` outcomes reviewed in weekly review | Adam |
+| U23 | Can window metadata + task context pick the right "wow" window reliably, or does the pick need vision (S2 image → VLM)? v1 assumes metadata suffices | 18 §10 | if picks feel wrong, revisit with vision — reopens locality/tier questions | Adam |
+| U24 | Discord specifics: image size limit per guild boost level, caption+file in one message — trivially verifiable on first real post | 18 §10 | first live test | Adam |
 
 ## 4. Contradictions or tensions with SPEC.md v0.2 found so far
 

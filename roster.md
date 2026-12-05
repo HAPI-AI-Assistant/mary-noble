@@ -13,7 +13,7 @@
 ## Notes
 
 - [SPEC.md](./SPEC.md) — system specification, ideal version, Draft v0.2 (2026-12-03). The authoritative vision document.
-- [spec/](./spec/README.md) — detailed engineering specification (17 docs, Draft v0.1, 2026-12-03). Gate 1 (00/01) approved; Q17–Q29 decided by Adam. This is the build contract.
+- [spec/](./spec/README.md) — detailed engineering specification (19 docs, Draft v0.1, 2026-12-03; docs 17 DJ mode and 18 Discord moment share added 2026-12-04, unreviewed). Gate 1 (00/01) approved; Q17–Q29 decided by Adam. This is the build contract.
 
 ## External resources
 

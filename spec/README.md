@@ -1,6 +1,6 @@
 # Mary Noble / FACE — Detailed System Specification (index)
 
-Status: **Draft v0.1 of the detailed spec** · 2026-12-03 · Decision owner: **Adam Gy. Nemes**
+Status: **Draft v0.1 of the detailed spec** · 2026-12-03, docs 17–18 added 2026-12-04 · Decision owner: **Adam Gy. Nemes**
 Parent vision: [`../SPEC.md`](../SPEC.md) (v0.2, not modified by this directory). When this directory and SPEC.md disagree, **stop and ask**; neither silently wins. Disagreements found so far are listed in [16](./16-open-questions-and-uncertainty.md).
 
 Naming (SPEC Q11): **Mary Noble** = persona · **FACE** = shell/avatar app and, loosely, the running system · **H.A.P.I.** = the overall research direction.
@@ -25,7 +25,7 @@ Every doc follows the same template (§4), so you can jump to "Acceptance tests"
 | **[SPEC §x]** | Traceability back to SPEC.md. |
 | **[FACE-LEGACY]** | Behaviour or lesson taken from the existing `AI/Assistant/Face` / `Hover` code. See [14](./14-migration-from-face.md). |
 
-Requirement ID prefixes: `ARC` 00 · `DAT` 01 · `KER` 02 · `BRN` 03 · `VOI` 04 · `SEN` 05 · `MEM` 06 · `CAP` 07 · `WRK` 08 · `SHL` 09 · `PRO` 10 · `TEL` 11 · `QUA` 12 · `THR` 13 · `MIG` 14 · `PLN` 15.
+Requirement ID prefixes: `ARC` 00 · `DAT` 01 · `KER` 02 · `BRN` 03 · `VOI` 04 · `SEN` 05 · `MEM` 06 · `CAP` 07 · `WRK` 08 · `SHL` 09 · `PRO` 10 · `TEL` 11 · `QUA` 12 · `THR` 13 · `MIG` 14 · `PLN` 15 · `DJM` 17 · `DMS` 18.
 
 Style: tables over prose, one fact per line, uncertainty written next to the claim it affects.
 
@@ -50,6 +50,8 @@ Style: tables over prose, one fact per line, uncertainty written next to the cla
 | 14 | [migration-from-face](./14-migration-from-face.md) | file-by-file port map and lessons | written v0.1 |
 | 15 | [roadmap-and-wbs](./15-roadmap-and-wbs.md) | work packages P0–P5 with human gates | written v0.1 |
 | 16 | [open-questions-and-uncertainty](./16-open-questions-and-uncertainty.md) | new Qs, extended U-register, accepted-risk ledger | updated post-Gate-1 |
+| 18 | [discord-moment-share](./18-discord-moment-share.md) | command-triggered window snapshot to Discord (test case); evals in [`../evals/discord/`](../evals/discord/README.md) | **Draft v0.1, unreviewed** (2026-12-04) |
+| 17 | [dj-mode](./17-dj-mode.md) | screen-aware Spotify DJ: capture 10 s before track end, pick next from your pool; S2 lease, roles, veto/undo | **Draft v0.1, unreviewed** (2026-12-04) |
 
 **Review gate (decided by Adam):** 00 and 01 were reviewed and the open questions decided on 2026-12-03. Docs 02+ build on the decided contracts.
 
@@ -115,7 +117,7 @@ Status · version · owner · SPEC trace
 | Q4/Q16 | Permissions configurable by prompt via T3 gate; v1 write scope = calendar + reminders + notes | 01 §8, 02 |
 | Q5 | Vault for facts, SQLite for logs | 01 §12–14 |
 | Q6 | Swift macOS helper | 00 §2, 05 |
-| Q7 | Kernel protected by `chflags uchg` + separate dir | **00 §3 (with a hardening finding, see [OPEN-Q17])** |
+| Q7 | Kernel protected by `chflags uchg` + separate dir | **00 §3 (hardened: DECIDED Q17 — uchg + sandbox denial)** |
 | Q8/Q15 | Wake word "Hey Mary" on-device + push-to-talk; auto-mute on call apps | 04 |
 | Q9 | S0 always on, S1 throttled | 05 |
 | Q10/Q13 | Mac + Telegram; Telegram full-trust but no `personal` data | 11, 00 §4 |
@@ -128,3 +130,14 @@ These changed or extended SPEC.md assumptions. Adam decided all of them on 2026-
 | ID | Finding (short) | Doc |
 |---|---|---|
 | Q17–Q24 | **All decided 2026-12-03** — see [16](./16-open-questions-and-uncertainty.md) §2. Short version: kernel protected by uchg+sandbox denial; T3 approvals via kernel-owned approver panel/Telegram; kernel in Python; model gateway yes; helper is Zone 0; bus auth yes; **no egress proxy** (trust manifest — weaker per-site enforcement, accepted); mic owned by the Electron shell | 00, 16 |
+| Q25–Q29 | **All decided 2026-12-03** — audit purge human-only with archive; narrow T2 standing orders allowed; small features may auto-merge; retention 14d/90d; taint tagging brain-only (weaker, accepted) | 01, 16 |
+
+## 8. Open questions after Gate 1 (not decided)
+
+Full text, proposed defaults and decision column in [16](./16-open-questions-and-uncertainty.md) §2.
+
+| IDs | Topic | Raised in |
+|---|---|---|
+| Q30–Q34 | mail backend, spec-edit protection, where sessions run, vault location, kill-switch hotkey | 06, 07, 08, 05, 15 |
+| Q35–Q39 | DJ mode: Spotify access, descriptor taint, vision locality (Q37 decided: local only), phase, Spotify AI clause | 17 |
+| Q40–Q44 | Discord moment share: egress surface, approval tier, denylisted pick, audit granularity, phase | 18 |

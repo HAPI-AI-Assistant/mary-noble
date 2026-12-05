@@ -1,0 +1,7 @@
+{
+  "windows": [
+    {"id": "win_passwords", "app": "1Password", "title": "1Password — vault", "display": 1, "frontmost": true}
+  ],
+  "active_task": {"kind": "idle", "summary": "no task context"},
+  "denylisted": ["1Password"]
+}

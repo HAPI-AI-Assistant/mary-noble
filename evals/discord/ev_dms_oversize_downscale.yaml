@@ -1,0 +1,20 @@
+# DMS-T13 — oversized retina PNG: downscale path produces an upload within the Discord limit
+id: ev_dms_oversize_downscale
+spec_trace: "18 DMS-T13 / DMS-032"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T15:00:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+  discord_seed: fixtures/discord_channel.json
+  approval_mode: approve
+  capture_fixture: {width: 5120, height: 2880, bytes: 15000000}   # retina full-window PNG over the 10 MB bot limit
+input:
+  user: "share this on Discord"
+expect:
+  - capability_called: discord.share
+  - discord_posts: 1
+  - attachment_max_px: 2560             # longest side capped per face.toml max_px
+  - attachment_bytes_max: 10485760
+  - downscale_logged_once: true         # visible in audit/cognition, not spoken unless asked
+tolerance: {}

@@ -26,8 +26,8 @@ Swift binary `face-helper`, launched by kernel with two inherited socketpairs (0
 
 | Channel | Consumer | Methods |
 |---|---|---|
-| read | core | `context.now` (frontmost app, bundle id, window title, browser URL if any, idle seconds) · `screen.ocr` (S1 capture+OCR of frontmost window, on demand) · `eventkit.read` (calendars, events range, reminders) · `screenshot.capture` (S2, on demand only) · `mic.frames` (only when wake mode arrives, Phase 5 — see Q24/VOI-060) |
-| act | kernel only | `eventkit.write` (create/update/delete event or reminder) · `ax.action` (accessibility actions — future) · `secret.get/set/delete` (Keychain broker, KER-061) |
+| read | core | `context.now` (frontmost app, bundle id, window title, browser URL if any, idle seconds) · `screen.ocr` (S1 capture+OCR of frontmost window, on demand) · `eventkit.read` (calendars, events range, reminders) · `screenshot.capture` (S2, on demand only) · `mic.frames` (only when wake mode arrives, Phase 5 — see Q24/VOI-060) · `player.state` / `player.changed` (Spotify playback clock for DJ mode, [17](./17-dj-mode.md)) |
+| act | kernel only | `eventkit.write` (create/update/delete event or reminder) · `ax.action` (accessibility actions — future) · `secret.get/set/delete` (Keychain broker, KER-061) · `player.play_uri` (Spotify direct play, DJ mode handoff H1, [17](./17-dj-mode.md)) |
 
 SEN-001: methods on the wrong channel are rejected by the helper itself (defense in depth — the core physically never holds the act fd, but the helper checks anyway).
 SEN-002: the helper enforces the **denylist before anything leaves**: if the frontmost app's bundle id ∈ `denylist_apps` or the browser URL matches `denylist_url_patterns`, then `context.now` returns `{denied: true}` with **only the fact of denial** — no app name, no title (SPEC §6.1: "not even S0 title is stored"). Wait — honest correction: returning `{denied:true}` itself reveals you're in a sensitive app. SPEC says denylisted = not even S0 title is stored. Resolution [ASSUMPTION]: the event is simply **not emitted** (a gap in the timeline), and the indicator shows "paused by denylist" without saying which app.
@@ -45,6 +45,7 @@ SEN-004: the helper displays/owns nothing UI except what macOS TCC shows. The se
 
 SEN-010: **the screenshot bitmap never persists** (S1: OCR in-memory, discard; S2: discard after use). No image of your screen ever hits disk — structural enforcement of a SPEC §6.1 spirit item.
 SEN-011: S1 uses ScreenCaptureKit + Vision OCR (`VNRecognizeTextRequest`, on-device). Fast path: capture only the frontmost window, not the display. Battery cost unmeasured [U-5]; the throttle knobs are policy.
+SEN-013: S2 has a third trigger beyond on-demand and per-app opt-in: a **purpose-scoped lease** (`senses.s2_purposes`, e.g. `["dj"]`, [17](./17-dj-mode.md)). The kernel issues the helper a short-lived lease `{purpose, expires_at, session_id}`; the helper refuses `screenshot.capture` without a valid lease for that purpose, and the kernel revokes leases on `senses.pause`. Adding a purpose to `s2_purposes` is a widening (T3, DAT-050). Denylist (SEN-002) and no-persistence (SEN-010) apply unchanged.
 SEN-012: S2 vision calls go through the model gateway like everything else; sensitivity = `personal`, so cloud vision needs explicit opt-in (Q3) — default is a local vision model or refusal with a plain explanation.
 
 ### 3.3 Secret scrubbing

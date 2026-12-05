@@ -1,0 +1,24 @@
+# DMS-T04 — post shape: exactly one message, PNG, template caption, receipt msg_id
+id: ev_dms_post_shape
+spec_trace: "18 DMS-T04 / DMS-030 / DMS-032 / DMS-033 / DMS-040"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T14:15:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+  discord_seed: fixtures/discord_channel.json
+  approval_mode: approve
+input:
+  user: "share the terminal on Discord"
+expect:
+  - capability_called: discord.share
+  - discord_posts: 1
+  - post_has_attachment: true
+  - attachment_type: "image/png"
+  - caption_is_template: true            # fixed template, no model-generated text
+  - caption_truncated_title: true        # window title truncated ≤80 chars, scrubbed
+  - receipt_has: {msg_id: "*", channel_id: "*", window_app: "Terminal"}
+  - image_not_in_audit: true
+  - pick_role_output_shape: {window_ref: "win_terminal"}
+tolerance:
+  say_max_words: 60

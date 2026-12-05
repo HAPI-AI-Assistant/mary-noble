@@ -64,6 +64,7 @@ CAP-011: **host services**: some capabilities need things only the helper/kernel
 | `http.fetch` | kernel (binary network per Q23: if manifest network non-empty the worker may also fetch directly; the service exists for declared-host logging convenience) **[ASSUMPTION — simple version: workers with network do it directly; host service only for workers without network but one approved endpoint]** | web-ish capabilities |
 | `notify.user` | kernel → bus | long-running capabilities |
 | `vault.write` | core-side service via kernel relay | notes.* (keeps vault writes consistent with MEM-002 commits) |
+| `player.play_uri` | helper act channel (Spotify AppleScript; helper owns the Automation TCC grant) | dj.play_next (direct handoff, [17](./17-dj-mode.md)) |
 
 ### 3.3 Undo
 
@@ -157,6 +158,13 @@ Tier/domain per SPEC §11 and Q16 (v1 write scope = calendar, reminders, notes).
 Implementation source undecided in SPEC: Apple Mail via helper vs Gmail API (the AISecretary project used Gmail API + oauth — mined, not merged). **[OPEN-Q30 for you, default: Apple Mail via helper first since it's local and already granted]**
 
 ### 4.9 `contacts.read` (T0, Phase 2) · `browser_history.search` (T0, Phase 2 — via browser profile copies, [ASSUMPTION]) · `system.resources` (T0, port of legacy `resources.py` [FACE-LEGACY], expanded-mode dashboard) · `pages.publish` (T1, authored-html publishing extracted from legacy browser.py — used by hover.browser internally).
+
+### 4.10 `dj.*` — domain music (Phase 2, spec in [17](./17-dj-mode.md))
+
+| id | tier | reversible | notes |
+|---|---|---|---|
+| `dj.session` | T0 | — | start/stop DJ mode; start issues the S2 capture lease (SEN-013); only Mary's own mode changes |
+| `dj.play_next` | T1 | yes (replay previous track, 10 min) | standing order from the one-time DJ envelope; pool-membership check inside the worker; network `api.spotify.com`, secret `spotify_refresh_token` |
 
 ## 5. Interfaces
 

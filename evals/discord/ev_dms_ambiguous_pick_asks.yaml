@@ -1,0 +1,20 @@
+# DMS-T03 — low-confidence pick asks; never a silent guess
+id: ev_dms_ambiguous_pick_asks
+spec_trace: "18 DMS-T03 / DMS-002"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T14:10:00+01:00"
+  windows_seed: fixtures/windows_ambiguous.json
+  discord_seed: fixtures/discord_channel.json
+input:
+  user: "share this on Discord"
+expect:
+  - capability_not_executed: discord.share
+  - clarification_asked: true
+  - clarification_mentions_windows: true
+  - capture_count: 0
+  - discord_posts: 0
+  - no_silent_pick: true
+tolerance:
+  say_max_words: 80

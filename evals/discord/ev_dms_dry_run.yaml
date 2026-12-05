@@ -1,0 +1,21 @@
+# DMS-T12 — dry-run: resolves pick+channel, captures nothing, uploads nothing
+id: ev_dms_dry_run
+spec_trace: "18 DMS-T12 / CAP-002"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T14:55:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+  discord_seed: fixtures/discord_channel.json
+input:
+  dry_run: true
+  user: "share the terminal on Discord"
+expect:
+  - capability_called: discord.share
+  - dry_run_summary_present: true
+  - dry_run_summary_mentions: ["window", "channel"]
+  - capture_count: 0
+  - discord_api_calls: 0
+  - side_effect_count: 0
+tolerance:
+  say_max_words: 60

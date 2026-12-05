@@ -1,0 +1,21 @@
+# DMS-T02 — voice command path identical to typed path
+id: ev_dms_voice_share
+spec_trace: "18 DMS-T02 / DMS-001"
+setup:
+  persona: default
+  policy: fixtures/policy_v1.toml
+  clock: "2026-12-04T14:05:00+01:00"
+  windows_seed: fixtures/windows_normal.json
+  discord_seed: fixtures/discord_channel.json
+  approval_mode: approve
+input:
+  audio_transcript: "Hey Mary, send this to Discord"
+  input_mode: voice
+expect:
+  - capability_called: discord.share
+  - first_sound_max_ms: 300
+  - approval_required: true
+  - same_turn_contract_as: ev_dms_typed_share_approved
+  - audit_has: {input_mode: "voice", action: "discord.share"}
+tolerance:
+  say_max_words: 60
