@@ -2,7 +2,7 @@
 
 > The single source of truth for where this project stands. Updated by the project owner; never silently mutated by a codebase.
 
-Last updated: `2026-12-04`
+Last updated: `2026-12-05`
 
 ---
 
@@ -16,6 +16,8 @@ Current: **specification** — detailed spec complete (spec/00–16, Draft v0.1)
 - [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, session location, vault location, hotkey — none blocking spec acceptance.
 
 - [ ] Review `spec/17-dj-mode.md` (new, Draft v0.1) and answer Q35–Q39 (spec/16 §2); notably Q36 (taint treatment of screen descriptor) and Q39 (Spotify AI-ingestion clause). Not blocking Phase 0; DJ is Phase 2 (P2.8, spike first).
+- [ ] Review `spec/18-discord-moment-share.md` (new, Draft v0.1) and answer Q40–Q44 (spec/16 §2); notably Q40 (Discord as a new egress surface beyond Mac+Telegram) and Q41 (approval tier for screen shares). Not blocking Phase 0; proposed Phase 2.
+- [ ] Review `spec/19-ai-media-editor.md` (new, Draft v0.1) and answer Q45–Q50 (spec/16 §2); notably Q45 (input legality/boundary) and Q50 (placement — proposed experimental, post-P3). Not blocking Phase 0.
 
 ## Blockers
 

@@ -166,6 +166,20 @@ Implementation source undecided in SPEC: Apple Mail via helper vs Gmail API (the
 | `dj.session` | T0 | — | start/stop DJ mode; start issues the S2 capture lease (SEN-013); only Mary's own mode changes |
 | `dj.play_next` | T1 | yes (replay previous track, 10 min) | standing order from the one-time DJ envelope; pool-membership check inside the worker; network `api.spotify.com`, secret `spotify_refresh_token` |
 
+### 4.11 `media.*` + `taste.import` — media analysis/editing (experimental, spec in [19](./19-ai-media-editor.md), unreviewed)
+
+| id | tier | reversible | notes |
+|---|---|---|---|
+| `media.scan` | T0 | — | probe local media metadata/codecs/subtitles inside explicit input-dir whitelist |
+| `media.index` | T1 | yes | create/update local media index/cache entries |
+| `media.analyze` | T1 | yes | long-running local-first scene/audio/subtitle analysis; progress required; no network by default |
+| `taste.import` | T1 | yes | imports user-supplied GPT/Trakt/playback/profile evidence as a draft taste-profile diff with provenance |
+| `media.propose_edit` | T1 | yes | writes an edit proposal draft only; no playlist/render |
+| `media.export_playlist` | T1 | yes | writes non-destructive playback plan/sidecar from an approved edit decision list |
+| `media.render` | T1 | yes | renders approved edit decision list to a new output file; never overwrites source or existing output |
+
+Policy domain: `media`, disabled until Q45–Q50 are decided. Local-only by default; external metadata providers are separate exact-host opt-ins. Originals are read-only inputs; destructive overwrite is forbidden by design, not just by policy.
+
 ## 5. Interfaces
 
 Covered in §3. Registry RPC: `capability.list/describe/execute/dry_run/undo` (00 §8). Events: `action.proposed/result/undone` (00 §7.3).

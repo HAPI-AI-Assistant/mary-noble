@@ -1,6 +1,6 @@
 # Mary Noble / FACE — Detailed System Specification (index)
 
-Status: **Draft v0.1 of the detailed spec** · 2026-12-03, docs 17–18 added 2026-12-04 · Decision owner: **Adam Gy. Nemes**
+Status: **Draft v0.1 of the detailed spec** · 2026-12-03, docs 17–18 added 2026-12-04, doc 19 added 2026-12-05 · Decision owner: **Adam Gy. Nemes**
 Parent vision: [`../SPEC.md`](../SPEC.md) (v0.2, not modified by this directory). When this directory and SPEC.md disagree, **stop and ask**; neither silently wins. Disagreements found so far are listed in [16](./16-open-questions-and-uncertainty.md).
 
 Naming (SPEC Q11): **Mary Noble** = persona · **FACE** = shell/avatar app and, loosely, the running system · **H.A.P.I.** = the overall research direction.
@@ -25,7 +25,7 @@ Every doc follows the same template (§4), so you can jump to "Acceptance tests"
 | **[SPEC §x]** | Traceability back to SPEC.md. |
 | **[FACE-LEGACY]** | Behaviour or lesson taken from the existing `AI/Assistant/Face` / `Hover` code. See [14](./14-migration-from-face.md). |
 
-Requirement ID prefixes: `ARC` 00 · `DAT` 01 · `KER` 02 · `BRN` 03 · `VOI` 04 · `SEN` 05 · `MEM` 06 · `CAP` 07 · `WRK` 08 · `SHL` 09 · `PRO` 10 · `TEL` 11 · `QUA` 12 · `THR` 13 · `MIG` 14 · `PLN` 15 · `DJM` 17 · `DMS` 18.
+Requirement ID prefixes: `ARC` 00 · `DAT` 01 · `KER` 02 · `BRN` 03 · `VOI` 04 · `SEN` 05 · `MEM` 06 · `CAP` 07 · `WRK` 08 · `SHL` 09 · `PRO` 10 · `TEL` 11 · `QUA` 12 · `THR` 13 · `MIG` 14 · `PLN` 15 · `DJM` 17 · `DMS` 18 · `AME` 19.
 
 Style: tables over prose, one fact per line, uncertainty written next to the claim it affects.
 
@@ -52,6 +52,7 @@ Style: tables over prose, one fact per line, uncertainty written next to the cla
 | 16 | [open-questions-and-uncertainty](./16-open-questions-and-uncertainty.md) | new Qs, extended U-register, accepted-risk ledger | updated post-Gate-1 |
 | 18 | [discord-moment-share](./18-discord-moment-share.md) | command-triggered window snapshot to Discord (test case); evals in [`../evals/discord/`](../evals/discord/README.md) | **Draft v0.1, unreviewed** (2026-12-04) |
 | 17 | [dj-mode](./17-dj-mode.md) | screen-aware Spotify DJ: capture 10 s before track end, pick next from your pool; S2 lease, roles, veto/undo | **Draft v0.1, unreviewed** (2026-12-04) |
+| 19 | [ai-media-editor](./19-ai-media-editor.md) | interest-aware scene analysis and non-destructive cutting for local films/series; provenance-separated taste profile, continuity guard, review-first export | **Draft v0.1, unreviewed** (2026-12-05) |
 
 **Review gate (decided by Adam):** 00 and 01 were reviewed and the open questions decided on 2026-12-03. Docs 02+ build on the decided contracts.
 
@@ -141,3 +142,4 @@ Full text, proposed defaults and decision column in [16](./16-open-questions-and
 | Q30–Q34 | mail backend, spec-edit protection, where sessions run, vault location, kill-switch hotkey | 06, 07, 08, 05, 15 |
 | Q35–Q39 | DJ mode: Spotify access, descriptor taint, vision locality (Q37 decided: local only), phase, Spotify AI clause | 17 |
 | Q40–Q44 | Discord moment share: egress surface, approval tier, denylisted pick, audit granularity, phase | 18 |
+| Q45–Q50 | AI media editor: input legality/boundary, first output form, taste-source precedence, retention, model route, placement | 19 |

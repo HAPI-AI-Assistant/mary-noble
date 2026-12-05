@@ -45,6 +45,12 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 | Q42 | Denylisted/fuzzy pick edge behavior | 18 §11 | refuse-and-explain, offer next candidate | auto-substitute (riskier) |
 | Q43 | Audit metadata granularity for shares | 18 §11 | app + hashed title + msg_id | full title / metadata-only |
 | Q44 | Phase placement for Discord moment share | 18 §11 | Phase 2, with DJ senses work | Phase 1 for the wow demo |
+| Q45 | AI media editor input boundary | 19 §12 | local legally playable files only; no DRM/stream ripping | include lawful personal disc backups; defer streaming entirely |
+| Q46 | AI media editor first output form | 19 §12 | reviewable edit decision list + playlist before rendered output | direct render first / analysis-only first |
+| Q47 | Taste-source precedence | 19 §12 | explicit rules > confirmed interview > behavior/imports > external ratings > inference | flat weighted blend / manual-only |
+| Q48 | Media-analysis retention | 19 §12 | keep derived scene features; delete raw extracted frames after analysis | keep everything / delete all derived data after export |
+| Q49 | Media-analysis model route | 19 §12 | local-only v1; cloud only after explicit per-source opt-in | cloud-assisted media analysis |
+| Q50 | AI media editor placement | 19 §12 | experimental post-P3/optional work package, not core MVP | separate Zettelkasten project / Phase 2 spike |
 
 ### Spec edits needed (small, mechanical — flagged for transparency)
 
@@ -90,6 +96,11 @@ New from the detailed spec:
 | U22 | Activity→music mapping may feel arbitrary; learning loop value unproven | 17 §10 | `dj_pick` outcomes reviewed in weekly review | Adam |
 | U23 | Can window metadata + task context pick the right "wow" window reliably, or does the pick need vision (S2 image → VLM)? v1 assumes metadata suffices | 18 §10 | if picks feel wrong, revisit with vision — reopens locality/tier questions | Adam |
 | U24 | Discord specifics: image size limit per guild boost level, caption+file in one message — trivially verifiable on first real post | 18 §10 | first live test | Adam |
+| U25 | Can local visual/audio/subtitle analysis produce useful scene features on a 16 GB Mac within acceptable time and memory? | 19 §11 | spike on generated/CC0 fixtures before any build commitment | Adam |
+| U26 | Can storyline/event causal importance be estimated well enough locally, or does it require a stronger cloud model Adam may not want for personal media? | 19 §11 | compare local transcript-only vs local multimodal vs redacted-cloud pilot; measure evidence quality, not vibes | Adam |
+| U27 | Are Trakt/watch-history signals predictive of scene-level taste, or only of series-level taste? | 19 §11 | calibration study against explicit pairwise scene choices | Adam |
+| U28 | Is anonymous character clustering + user labeling good enough for character-based preferences? | 19 §11 | fixture/pilot test with a small number of user-labeled clusters | Adam |
+| U29 | Does compressed/skipped viewing increase useful control or mainly reduce friction in a binge loop? | 19 §11 | expose time saved/attention intensity; optional protective mode; review outcomes explicitly | Adam |
 
 ## 4. Contradictions or tensions with SPEC.md v0.2 found so far
 
