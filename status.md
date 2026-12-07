@@ -2,7 +2,7 @@
 
 > The single source of truth for where this project stands. Updated by the project owner; never silently mutated by a codebase.
 
-Last updated: `2026-12-05`
+Last updated: `2026-12-07`
 
 ---
 
@@ -18,6 +18,8 @@ Current: **specification** — detailed spec complete (spec/00–16, Draft v0.1)
 - [ ] Review `spec/17-dj-mode.md` (new, Draft v0.1) and answer Q35–Q39 (spec/16 §2); notably Q36 (taint treatment of screen descriptor) and Q39 (Spotify AI-ingestion clause). Not blocking Phase 0; DJ is Phase 2 (P2.8, spike first).
 - [ ] Review `spec/18-discord-moment-share.md` (new, Draft v0.1) and answer Q40–Q44 (spec/16 §2); notably Q40 (Discord as a new egress surface beyond Mac+Telegram) and Q41 (approval tier for screen shares). Not blocking Phase 0; proposed Phase 2.
 - [ ] Review `spec/19-ai-media-editor.md` (new, Draft v0.1) and answer Q45–Q50 (spec/16 §2); notably Q45 (input legality/boundary) and Q50 (placement — proposed experimental, post-P3). Not blocking Phase 0.
+- [ ] Review `spec/20-adaptive-window-placement.md` (new, Draft v0.1) and answer Q51–Q54 (spec/16 §2). Your four decisions of 2026-12-07 are baked in (triggers, both-depths-switchable, both window kinds, pin + full decision logging). Not blocking Phase 0; proposed Phase 2.
+- [ ] Review `spec/20-adaptive-window-placement.md` (new, Draft v0.1) and answer Q51–Q54 (spec/16 §2). Your four decisions of 2026-12-07 are baked in (triggers, both-depths-switchable, both window kinds, pin + full decision logging). Not blocking Phase 0; proposed Phase 2.
 
 ## Blockers
 
@@ -31,6 +33,10 @@ Current: **specification** — detailed spec complete (spec/00–16, Draft v0.1)
   - U7/U8: auto-merge lane and review fatigue unproven.
 
 ## Recent decisions
+
+- 2026-12-07 — New behavior requested: **adaptive window placement** (avatar + HOVER panels reposition smoothly on tab/focus changes). Decided by Adam same day: triggers = Brave tabs + app/window focus (not spaces); geometry-first with switchable content-aware mode; both window kinds; manual placement pins for a cooling-off period; every move + rationale logged. Written as `spec/20-adaptive-window-placement.md` (Draft v0.1, **unreviewed**); open items Q51–Q54, U30–U31. Owner: Adam.
+
+- 2026-12-07 — New behavior requested: **adaptive window placement** (avatar + HOVER panels reposition smoothly on tab/focus changes). Decided by Adam same day: triggers = Brave tabs + app/window focus (not spaces); geometry-first with switchable content-aware mode; both window kinds; manual placement pins for a cooling-off period; every move + rationale logged. Written as `spec/20-adaptive-window-placement.md` (Draft v0.1, **unreviewed**); open items Q51–Q54, U30–U31. Owner: Adam.
 
 - 2026-12-04 — New behavior requested: **DJ mode** (screenshot ~10 s before a song ends, pick the next from screen activity). Decided by Adam: player = Spotify desktop; consent = session opt-in + local vision model only; deliverable = spec only. Written as `spec/17-dj-mode.md` (Draft v0.1, **unreviewed**); open items Q35–Q39, U19–U22, spec edits E4–E6 in spec/16. Owner: Adam.
 

@@ -51,6 +51,10 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 | Q48 | Media-analysis retention | 19 §12 | keep derived scene features; delete raw extracted frames after analysis | keep everything / delete all derived data after export |
 | Q49 | Media-analysis model route | 19 §12 | local-only v1; cloud only after explicit per-source opt-in | cloud-assisted media analysis |
 | Q50 | AI media editor placement | 19 §12 | experimental post-P3/optional work package, not core MVP | separate Zettelkasten project / Phase 2 spike |
+| Q51 | Window placement phase | 20 §11 | Phase 2 with P2.8 | earlier — pure UI, no cloud model needed |
+| Q52 | Helper may use yabai when present | 20 §11 | yabai-when-present + plain-macOS fallback | macOS APIs only |
+| Q53 | Content-aware placement timing | 20 §11 | geometry v1 first, content mode built second | both in v1 |
+| Q54 | Edge-docked panels auto-undock when space reappears | 20 §11 | auto-undock | stay docked until manual |
 
 ### Spec edits needed (small, mechanical — flagged for transparency)
 
@@ -101,6 +105,8 @@ New from the detailed spec:
 | U27 | Are Trakt/watch-history signals predictive of scene-level taste, or only of series-level taste? | 19 §11 | calibration study against explicit pairwise scene choices | Adam |
 | U28 | Is anonymous character clustering + user labeling good enough for character-based preferences? | 19 §11 | fixture/pilot test with a small number of user-labeled clusters | Adam |
 | U29 | Does compressed/skipped viewing increase useful control or mainly reduce friction in a binge loop? | 19 §11 | expose time saved/attention intensity; optional protective mode; review outcomes explicitly | Adam |
+| U30 | Do yabai signals cover all focus-change cases, or is AX observation needed (permission cost)? | 20 §10 | spike; fallback designed | Adam |
+| U31 | Do webview panels animate smoothly at 60fps during bounds animation? | 20 §10 | HOVER-side spike; fallback fade-snap | Adam |
 
 ## 4. Contradictions or tensions with SPEC.md v0.2 found so far
 

@@ -57,7 +57,22 @@ PRO-011: dismissal learning: dismissals with reason update a per-kind score in `
 PRO-020: all three are **routines** — markdown files in `Life/FACE/routines/` (Zone 3) that define content/structure in plain language. You can rewrite them; Mary executes them. A routine edit is not a code change.
 PRO-021: recap/review generation uses the Summarizer with provenance; they cite audit ids for anything actionable ("event created, act_…"), so nothing in them is unverifiable.
 
-### 3.4 Quiet hours
+### 3.4 Anticipatory preparation (the JARVIS principle)
+
+Reference scene: Iron Man 1 — JARVIS already has air traffic and weather ready before Tony finishes the sentence, because he watches what Tony is doing and prepares what will be useful. He doesn't ask, doesn't announce — the information is simply *there* when needed, in the tersest useful form.
+
+PRO-040: **preparation is free, surfacing costs.** Anticipatory work (reading the calendar, pre-fetching context, pre-computing a summary, staging a hover panel's content) MUST NOT count against the interruption budget and MUST NOT produce visible output by itself. Only the act of *surfacing* — voice, card, panel — is a costed interruption per §3.2.
+PRO-041: triggers SHOULD have a silent preparation phase: when a trigger's preconditions are forming (meeting in 30 min, test session starting, repeated activity pattern), Mary prepares the likely-needed artifacts (relevant events, notes search results, weather/traffic if in scope) and caches them with provenance. If Adam then asks, the answer is instant; if he never asks, nothing was surfaced and nothing was lost.
+PRO-042: **less is sometimes more.** Surfacing uses the minimal sufficient form: one line before a paragraph, a number before a chart, silence before a line. The default answer to "should I say more?" is no — additional detail is one gesture away (ask, expand the card), never pushed. Verbosity is a failure mode, not a feature [ASSUMPTION — this is a personality default, tunable in Zone 3 config like everything else].
+PRO-043: anticipatory preparation MUST be inspectable after the fact: what was prepared, why (which trigger/observation), and whether it was used — visible in the weekly review. Preparation that is consistently never used gets demoted like dismissed suggestion kinds (PRO-011) — watching without learning is noise.
+
+Reference scene, second half: same sequence — JARVIS notices the visual field's information content is suboptimal and zooms in on the circular target, then on the kid, unprompted. The display adapts itself toward maximum information value.
+
+PRO-044: **saliency-driven reframing is costless.** When what is currently shown or attended to has low information density relative to Adam's active task, Mary MAY autonomously reframe — zoom, highlight, focus, reorder, collapse noise — because reframing is display-only, fully reversible, and destroys nothing. Like preparation, it MUST NOT count against the interruption budget. It is not a suggestion; it is the interface doing its job.
+PRO-045: **user attention outranks saliency.** If Adam is actively engaging with something (cursor, typing, sustained focus), Mary MUST NOT reframe away from it — autonomous adjustment yields to observed attention, always. Reframes around what he is *not* attending to are free; reframes against what he *is* attending to are interruptions and are forbidden.
+PRO-046: the same principle applies inward, to perception: when watching the screen/world (S1/S2 layers, 05), attention should concentrate on salient regions (what changed, what's anomalous, what's task-relevant) rather than uniform sampling — zoom the analysis, not just the display [ASSUMPTION — perceptual attention is Phase 2+; the principle is fixed here so nobody builds uniform-everything by default].
+
+### 3.5 Quiet hours
 
 PRO-030: default quiet 22:00–07:00 [ASSUMPTION] except urgent. Configurable in `face.toml` (Zone 3 — convenience setting, not policy).
 
@@ -99,6 +114,9 @@ Suggestion content is often personal — Telegram gets only existence/count unle
 | PRO-T08 | routine file edit changes brief content without code change | PRO-020 |
 | PRO-T09 | capability-gap suggestion appears after N repetitions, inbox-only | §3.1 |
 | PRO-T10 | quiet hours honored | PRO-030 |
+| PRO-T11 | preparation produces zero interruptions and zero visible output; cached artifact served instantly on subsequent user request | PRO-040, PRO-041 |
+| PRO-T12 | unused-preparation stats appear in weekly review and feed demotion | PRO-043 |
+| PRO-T13 | autonomous reframe produces no ledger entry; reframe against active user focus never occurs | PRO-044, PRO-045 |
 
 ## 10. Assumptions, uncertainty, open items
 
