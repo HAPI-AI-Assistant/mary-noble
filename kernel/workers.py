@@ -127,6 +127,8 @@ async def run_worker(
         except OSError as e:
             return WorkerOutcome("error", token, error_code="sandbox.spawn_failed", error_message=str(e))
         call = {"type": "call", "token": token, "args": args, "dry_run": dry_run, "secrets": call_secrets or {}}
+        if cap.function == "undo":
+            call["fn"] = "undo"
         if idempotency_key:
             call["idempotency_key"] = idempotency_key
         assert proc.stdin and proc.stdout and proc.stderr

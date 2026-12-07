@@ -235,7 +235,9 @@ def test_ker_t06_late_decision_rejected_and_expiry_recorded():
                 await b.ui.call("approval.respond", b.decision(apr))
             assert e.value.code == "approval.expired"
             assert [r.kind for r in b.kernel.audit.rows("approval_expired")] == ["approval_expired"]
-            assert b.audit_kinds(first["action_id"]) == []
+            # nothing ran; the call is closed out as denied/expired so `face explain` can say what happened
+            assert b.audit_kinds(first["action_id"]) == [("action", "denied")]
+            assert b.kernel.audit.get(first["action_id"])[0].record["result"]["error_code"] == "approval.expired"
 
     run(body())
 
