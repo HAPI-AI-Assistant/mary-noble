@@ -1,0 +1,1 @@
+{"type":"object","required":["kernel_file"],"properties":{"kernel_file":{"type":"string"}}}

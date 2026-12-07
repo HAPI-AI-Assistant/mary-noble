@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["calendar","title","invitees"],"properties":{"calendar":{"type":"string"},"title":{"type":"string"},"invitees":{"type":"array","items":{"type":"string"}}}}

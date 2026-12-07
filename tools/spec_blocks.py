@@ -13,7 +13,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_MODEL_SPEC = REPO_ROOT / "spec" / "01-data-model.md"
 
-_MARKER = re.compile(r"^<!--\s*(schema|example|toml|ddl):([a-z0-9_]+)\s*-->\s*$")
+_MARKER = re.compile(r"^<!--\s*(schema|example|toml|ddl|sb):([a-z0-9_]+)\s*-->\s*$")
 _FENCE_OPEN = re.compile(r"^```([a-z0-9]*)\s*$")
 
 

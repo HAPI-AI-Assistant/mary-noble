@@ -1,0 +1,13 @@
+schema_version = 1
+id = "calendar.fixture_invite"
+version = "1.0.0"
+summary = "Synthetic test capability calendar.fixture_invite"
+origin = "builtin"
+risk = "T2"
+reversible = true
+supports_dry_run = true
+permissions = []
+network = []
+secrets = []
+output_sensitivity = "personal"
+
