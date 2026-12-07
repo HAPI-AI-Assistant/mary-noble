@@ -34,6 +34,8 @@ Current: **specification** — detailed spec complete (spec/00–16, Draft v0.1)
 
 ## Recent decisions
 
+- 2026-12-07 — Stage-1 build started in cloud: session https://app.devin.ai/sessions/152caa7cf1b24739a9e792ac23a55222 (macOS VM), bound by `cloud/stage1-session-brief.md`. First P0 session produced nothing (suspended idle). Rule: one PR per work package, Adam merges; VM-impossible behavior flagged `needs-real-mac`.
+
 - 2026-12-07 — New behavior requested: **adaptive window placement** (avatar + HOVER panels reposition smoothly on tab/focus changes). Decided by Adam same day: triggers = Brave tabs + app/window focus (not spaces); geometry-first with switchable content-aware mode; both window kinds; manual placement pins for a cooling-off period; every move + rationale logged. Written as `spec/20-adaptive-window-placement.md` (Draft v0.1, **unreviewed**); open items Q51–Q54, U30–U31. Owner: Adam.
 
 - 2026-12-07 — New behavior requested: **adaptive window placement** (avatar + HOVER panels reposition smoothly on tab/focus changes). Decided by Adam same day: triggers = Brave tabs + app/window focus (not spaces); geometry-first with switchable content-aware mode; both window kinds; manual placement pins for a cooling-off period; every move + rationale logged. Written as `spec/20-adaptive-window-placement.md` (Draft v0.1, **unreviewed**); open items Q51–Q54, U30–U31. Owner: Adam.
