@@ -1,0 +1,49 @@
+{
+  "macos": "26.6.2",
+  "machine": "arm64",
+  "keychain": "/private/tmp/u12-3wldt7e1/u12.keychain-db",
+  "broker_signature": [
+    "Identifier=face-keychain-broker-5555494446ab546a5cd83c739853f4e705b774e9",
+    "Format=Mach-O thin (arm64)",
+    "CodeDirectory v=20400 size=662 flags=0x2(adhoc) hashes=9+7 location=embedded"
+  ],
+  "broker_designated_requirement": "# designated => cdhash H\"918d8d9e26043a2b7ec01776e291a616ebc4193b\"",
+  "A_security_cli": {
+    "set": {
+      "median_ms": 13.2,
+      "p95_ms": 15.47
+    },
+    "get": {
+      "median_ms": 11.53,
+      "p95_ms": 13.72
+    },
+    "acl_trusted_apps": [
+      "/usr/bin/security (OK)"
+    ]
+  },
+  "B_swift_broker": {
+    "set": {
+      "median_ms": 2.3,
+      "p95_ms": 3.35
+    },
+    "get": {
+      "median_ms": 0.35,
+      "p95_ms": 0.57
+    },
+    "acl_trusted_apps": [
+      "/Users/devin/repos/mary-noble/helpers/macos/keychain-broker/.build/arm64-apple-macosx/debug/face-keychain-broker (OK)"
+    ],
+    "first_get_including_spawn": {
+      "median_ms": 7.96,
+      "p95_ms": 7.96
+    }
+  },
+  "A_item_read_by_unrelated_process": "read the value",
+  "B_item_read_after_rebuild": "refused (The user name or passphrase you entered is not correct. (OSStatus -25293))",
+  "B_item_read_via_security_cli": "blocked (prompt or hang; killed after 8s)",
+  "B_data_protection_keychain_probe": {
+    "add_status": -34018,
+    "add_message": "A required entitlement isn't present.",
+    "delete_status": 0
+  }
+}

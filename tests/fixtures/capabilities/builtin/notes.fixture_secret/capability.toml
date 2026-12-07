@@ -1,0 +1,12 @@
+schema_version = 1
+id = "notes.fixture_secret"
+version = "1.0.0"
+summary = "Synthetic test capability notes.fixture_secret"
+origin = "builtin"
+risk = "T0"
+reversible = true
+supports_dry_run = false
+permissions = []
+network = []
+secrets = ["fixture_token"]
+output_sensitivity = "personal"

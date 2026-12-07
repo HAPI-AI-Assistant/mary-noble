@@ -1,6 +1,6 @@
 """Kernel process core: wires policy, gate, approvals, audit, workers, sandbox and RPC (spec/02 §3).
 
-Not wired yet (later work packages): supervision of children, model gateway, secrets broker, workshop.
+Not wired yet (later work packages): supervision of children, model gateway, workshop.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from kernel.policy import Policy, load_policy
 from kernel.policy.matchers import glob_match
 from kernel.registry import Capability, Registry
 from kernel.rpc import K_CORE, KUI, Connection, Method, RpcServer
+from kernel.secrets import SecretError, SecretStore, check_name, scrub
 from kernel.workers import WorkerOutcome, run_worker
 
 KERNEL_VERSION = "0.1.0"
@@ -110,6 +111,7 @@ class Kernel:
         run_probes: bool = True,
         sweep_interval_s: float = 30.0,
         verify_interval_s: float = 86400.0,
+        secret_store: SecretStore | None = None,
     ) -> None:
         self.paths = paths
         self.clock = clock
@@ -126,6 +128,7 @@ class Kernel:
         self._ui_token: str | None = None
         self._bg: list[asyncio.Task[None]] = []
         self.sweep_interval_s = sweep_interval_s
+        self.secret_store = secret_store  # U12: SecurityCliStore or HelperBrokerStore — Adam's choice
         self.verify_interval_s = verify_interval_s
         self.rpc = RpcServer(self._methods(), ui_token=lambda: self._ui_token, on_session=self._re_present)
 
@@ -277,6 +280,9 @@ class Kernel:
             "audit.explain": Method(self._audit_explain, both),
             "audit.verify": Method(self._audit_verify, frozenset({KUI})),
             "kernel.status": Method(self._status, frozenset({KUI})),
+            "secret.set": Method(self._secret_set, frozenset({KUI})),
+            "secret.list": Method(self._secret_list, frozenset({KUI})),
+            "secret.delete": Method(self._secret_delete, frozenset({KUI})),
         }
 
     async def _hello(self, params: Any, conn: Any) -> dict[str, Any]:
@@ -521,16 +527,36 @@ class Kernel:
         self._record(
             action_id, req, cap, decision, approval, {"status": "started"}, completion=False, supersedes=supersedes
         )
-        out: WorkerOutcome = await run_worker(
-            cap,
-            args=req["args"],
-            face_kernel=self.paths.root,
-            run_dir=self.paths.run_dir,
-            work_root=self.paths.work_root,
-            dry_run=dry,
-            idempotency_key=req.get("idempotency_key"),
-            python_exe=self.python_exe,
-        )
+        names = list(cap.manifest.get("secrets", []))
+        try:
+            call_secrets = await self._fetch_secrets(names)
+        except SecretError as e:
+            out = WorkerOutcome(
+                "error",
+                token="",
+                error_code="cap.failed",
+                error_message=f"secret unavailable: {e}"[:300],
+                user_message="I can't do that: a key it needs isn't set up (face secret set).",
+            )
+        else:
+            out = await run_worker(
+                cap,
+                args=req["args"],
+                face_kernel=self.paths.root,
+                run_dir=self.paths.run_dir,
+                work_root=self.paths.work_root,
+                dry_run=dry,
+                call_secrets=call_secrets,
+                idempotency_key=req.get("idempotency_key"),
+                python_exe=self.python_exe,
+            )
+            # KER-062: a capability that echoes its key must not put it in the audit log or the reply.
+            values = list(call_secrets.values())
+            out.output = scrub(out.output, values)  # type: ignore[assignment]
+            out.receipt_data = scrub(out.receipt_data, values)  # type: ignore[assignment]
+            out.dry_run_summary = scrub(out.dry_run_summary, values)  # type: ignore[assignment]
+            out.error_message = scrub(out.error_message, values)  # type: ignore[assignment]
+            out.user_message = scrub(out.user_message, values)  # type: ignore[assignment]
         if out.status == "ok" and out.output is not None:
             errs = cap.output_errors(out.output)
             if errs:
@@ -546,7 +572,8 @@ class Kernel:
         if out.status == "ok" and not dry and isinstance(out.receipt_data, dict):
             receipt = self._store_receipt(cap, out)
             result["receipt"] = receipt["id"]
-        reasons = decision.reasons + (("output truncated at 1 MiB",) if out.truncated else ())
+        reasons = decision.reasons + tuple(f"secret {n} used" for n in names)  # the fact, never the value
+        reasons += ("output truncated at 1 MiB",) if out.truncated else ()
         decision = Decision(**{**decision.__dict__, "reasons": reasons})
         self._record(action_id, req, cap, decision, approval, result, completion=True, supersedes=supersedes)
         res: dict[str, Any] = {
@@ -582,6 +609,58 @@ class Kernel:
             receipt.pop("undo", None)
         _write_private(self.paths.receipts / f"{receipt['id']}.json", canonical(receipt))
         return receipt
+
+    async def _fetch_secrets(self, names: list[str]) -> dict[str, str]:
+        """Only the secrets this capability declares; a missing one fails the call (no plaintext fallback, §11)."""
+        if not names:
+            return {}
+        if self.secret_store is None:
+            raise SecretError("no Keychain broker configured")
+        out = {}
+        for n in names:
+            v = await asyncio.to_thread(self.secret_store.get, n)
+            if v is None:
+                raise SecretError(f"{n} is not set")
+            out[n] = v
+        return out
+
+    def _secrets(self) -> SecretStore:
+        if self.secret_store is None:
+            raise KernelError("kernel.unavailable", "no Keychain broker configured")
+        return self.secret_store
+
+    def _secret_event(self, event: str, name: str) -> None:
+        self.audit.append("system", {"event": event, "ts": self.clock(), "name": name})
+
+    async def _secret_set(self, params: Any, conn: Any) -> dict[str, Any]:
+        p = params if isinstance(params, dict) else {}
+        try:
+            name = check_name(p.get("name"))
+            value = p.get("value")
+            if not isinstance(value, str) or not value:
+                raise SecretError("value must be a non-empty string")
+            await asyncio.to_thread(self._secrets().set, name, value)
+        except SecretError as e:
+            raise KernelError("schema.invalid", str(e)[:300]) from e
+        self._secret_event("secret.set", name)
+        return {"name": name, "stored": True}
+
+    async def _secret_list(self, params: Any, conn: Any) -> dict[str, Any]:
+        try:
+            return {"names": await asyncio.to_thread(self._secrets().list)}
+        except SecretError as e:
+            raise KernelError("kernel.unavailable", str(e)[:300]) from e
+
+    async def _secret_delete(self, params: Any, conn: Any) -> dict[str, Any]:
+        p = params if isinstance(params, dict) else {}
+        try:
+            name = check_name(p.get("name"))
+            deleted = await asyncio.to_thread(self._secrets().delete, name)
+        except SecretError as e:
+            raise KernelError("schema.invalid", str(e)[:300]) from e
+        if deleted:
+            self._secret_event("secret.delete", name)
+        return {"name": name, "deleted": deleted}
 
     def _load_receipt(self, receipt_id: str) -> dict[str, Any] | None:
         try:

@@ -24,7 +24,6 @@ PAST = {"approve": "approved", "reject": "rejected"}
 DEFAULT_KERNEL_DIR = Path.home() / "Library" / "Application Support" / "FACE-Kernel"
 LATER = {
     "wipe": "P1.6 (memory core)",
-    "secret": "P0.4/P0.6 (Keychain broker, model gateway)",
     "replay": "P0.12 (eval harness)",
     "reindex": "P1.6 (memory core)",
     "purge": "KER-052 (audit purge)",
@@ -32,8 +31,19 @@ LATER = {
 
 
 class Cli:
-    def __init__(self, client: RpcClient, out: TextIO, confirm: Callable[[str], bool], as_json: bool) -> None:
+    def __init__(
+        self,
+        client: RpcClient,
+        out: TextIO,
+        confirm: Callable[[str], bool],
+        as_json: bool,
+        read_secret: Callable[[str], str] | None = None,
+    ) -> None:
         self.c, self.out, self.confirm, self.as_json = client, out, confirm, as_json
+        # stdin only, never argv (KER-061): hidden prompt on a terminal, else one line from the pipe
+        self.read_secret = read_secret or (
+            lambda q: getpass.getpass(q) if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+        )
 
     def p(self, text: str = "") -> None:
         print(text, file=self.out)
@@ -222,6 +232,26 @@ class Cli:
             self.p(f"{verb}d; nothing ran (the original call could not be restored — see `face explain`)")
         return 0
 
+    async def secret(self, a: argparse.Namespace) -> int:
+        if a.sub == "list":
+            names = (await self.c.call("secret.list"))["names"]
+            self.p("\n".join(names) if names else "no secrets stored")
+            return 0
+        if not a.name:
+            self.p(f"face secret {a.sub} needs a name")
+            return 2
+        if a.sub == "delete":
+            res = await self.c.call("secret.delete", {"name": a.name})
+            self.p(f"{a.name}: {'deleted' if res['deleted'] else 'was not set'}")
+            return 0
+        value = self.read_secret(f"value for {a.name} (input hidden): ")
+        if not value:
+            self.p("nothing stored (empty input)")
+            return 1
+        await self.c.call("secret.set", {"name": a.name, "value": value})
+        self.p(f"{a.name}: stored in the Keychain")
+        return 0
+
     async def undo(self, a: argparse.Namespace) -> int:
         res = await self.c.call("capability.undo", {"action_id": a.action_id})
         if res["status"] == "pending_approval":
@@ -319,6 +349,9 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--as", dest="decided_by", default=getpass.getuser())
         if name != "undo":
             c.add_argument("--reason")
+    se = sp.add_parser("secret", help="store a key in the Keychain; the value is read from stdin, never argv")
+    se.add_argument("sub", choices=["set", "list", "delete"])
+    se.add_argument("name", nargs="?")
     wk = sp.add_parser("what-do-you-know")
     wk.add_argument(
         "--vault", type=Path, default=Path(os.environ["FACE_VAULT"]) if "FACE_VAULT" in os.environ else None
@@ -328,7 +361,12 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-async def amain(argv: list[str], out: TextIO = sys.stdout, confirm: Callable[[str], bool] | None = None) -> int:
+async def amain(
+    argv: list[str],
+    out: TextIO = sys.stdout,
+    confirm: Callable[[str], bool] | None = None,
+    read_secret: Callable[[str], str] | None = None,
+) -> int:
     a = parser().parse_args(argv)
     if a.cmd == "what-do-you-know":
         return what_do_you_know(a.vault, out, a.json)
@@ -343,7 +381,7 @@ async def amain(argv: list[str], out: TextIO = sys.stdout, confirm: Callable[[st
         print(f"the kernel is not reachable at {run} ({e.strerror or e})", file=out)
         return 3
     client = RpcClient(reader, writer)
-    cli = Cli(client, out, confirm or (lambda q: input(q).strip().lower() in ("y", "yes")), a.json)
+    cli = Cli(client, out, confirm or (lambda q: input(q).strip().lower() in ("y", "yes")), a.json, read_secret)
     try:
         await client.call("session.hello", {"token": token})
         handler = {
@@ -352,6 +390,7 @@ async def amain(argv: list[str], out: TextIO = sys.stdout, confirm: Callable[[st
             "explain": cli.explain,
             "approvals": cli.approvals,
             "approve": cli.decide,
+            "secret": cli.secret,
             "reject": cli.decide,
             "undo": cli.undo,
         }[a.cmd]
