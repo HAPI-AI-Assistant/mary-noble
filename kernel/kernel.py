@@ -25,6 +25,7 @@ from kernel.approvals import PERSONAL_PLACEHOLDER, ApprovalManager, action_paylo
 from kernel.audit import AuditLog
 from kernel.errors import KernelError
 from kernel.gate import Decision, RateLimiter, decide, standing_order_errors
+from kernel.helper import HelperLink, HelperUnavailable
 from kernel.jcs import canonical, sha256_hex
 from kernel.policy import Policy, load_policy
 from kernel.policy.matchers import glob_match
@@ -112,6 +113,7 @@ class Kernel:
         sweep_interval_s: float = 30.0,
         verify_interval_s: float = 86400.0,
         secret_store: SecretStore | None = None,
+        helper_binary: Path | None = None,
     ) -> None:
         self.paths = paths
         self.clock = clock
@@ -130,6 +132,9 @@ class Kernel:
         self.sweep_interval_s = sweep_interval_s
         self.secret_store = secret_store  # U12: SecurityCliStore or HelperBrokerStore — Adam's choice
         self.verify_interval_s = verify_interval_s
+        self.helper = HelperLink(helper_binary) if helper_binary else None
+        self.helper_error: str | None = None
+        self.senses_paused = False  # kernel-owned indicator truth (SEN-004)
         self.rpc = RpcServer(self._methods(), ui_token=lambda: self._ui_token, on_session=self._re_present)
 
     # --- startup self-test (spec/02 §3.2; installed-tree/uchg checks arrive with P0.3/P1) ----------------------
@@ -158,6 +163,11 @@ class Kernel:
         if loaded.safe_mode:
             self._enter_safe_mode("no valid policy; deny-all built-in policy active")
         self.registry = Registry.load(self.paths.capabilities)
+        if self.helper is not None:
+            try:
+                await self.helper.start(self.policy.doc.get("senses", {}))
+            except (HelperUnavailable, OSError) as e:
+                self.helper_error = str(e)[:300]  # senses and EventKit degrade; the kernel keeps running (05 §6)
         self.approvals = ApprovalManager(self.audit, self.clock)
         await self.sweep()
         self._restore_pending()
@@ -245,7 +255,15 @@ class Kernel:
             if not p.done.done():
                 p.done.cancel()
         self.paths.ui_sock.unlink(missing_ok=True)
+        if self.helper is not None:
+            await self.helper.stop()
         self.audit.close()
+
+    def attach_helper_read(self) -> socket.socket:
+        """K-HELPER-READ child end for core (ARC-010). The kernel holds it but never reads from it."""
+        if self.helper is None:
+            raise KernelError("kernel.unavailable", "no helper configured")
+        return self.helper.take_read_end()
 
     def attach_core(self) -> socket.socket:
         """Spawn-and-pass (ARC-010): create a socketpair, serve K-CORE on one end, return the child end."""
@@ -280,6 +298,8 @@ class Kernel:
             "audit.explain": Method(self._audit_explain, both),
             "audit.verify": Method(self._audit_verify, frozenset({KUI})),
             "kernel.status": Method(self._status, frozenset({KUI})),
+            "senses.pause": Method(self._senses_pause, frozenset({K_CORE, KUI})),  # narrowing: anyone
+            "senses.resume": Method(self._senses_resume, frozenset({KUI})),  # SEN-004: resume only via KUI
             "secret.set": Method(self._secret_set, frozenset({KUI})),
             "secret.list": Method(self._secret_list, frozenset({KUI})),
             "secret.delete": Method(self._secret_delete, frozenset({KUI})),
@@ -397,7 +417,38 @@ class Kernel:
             "capabilities": len(self.registry.all()),
             "registry_errors": self.registry.errors,
             "probes": [{"profile": r.profile, "ok": r.ok, "failures": list(r.failures)} for r in self.probe_reports],
+            "senses": "paused" if self.senses_paused else "on",
+            "helper": await self._helper_status(),
         }
+
+    async def _helper_status(self) -> dict[str, Any]:
+        if self.helper is None:
+            return {"state": "not_configured"}
+        try:
+            return {"state": "up", **(await self.helper.call("helper.status"))}
+        except HelperUnavailable as e:
+            return {"state": "down", "error": self.helper_error or str(e)[:300]}
+
+    async def _senses_set(self, paused: bool, conn: Any) -> dict[str, Any]:
+        helper_ok = False
+        if self.helper is not None:
+            try:
+                await self.helper.call("senses.pause" if paused else "senses.resume")
+                helper_ok = True
+            except HelperUnavailable:
+                pass  # paused stays the recorded truth; a restarted helper is paused again before use
+        self.senses_paused = paused
+        event = "senses.pause" if paused else "senses.resume"
+        self.audit.append("system", {"event": event, "ts": self.clock(), "channel": conn.channel})
+        state = "paused" if paused else "on"
+        await self.rpc.broadcast(KUI, "sense.indicator", {"senses": state})
+        return {"senses": state, "helper_acknowledged": helper_ok}
+
+    async def _senses_pause(self, params: Any, conn: Any) -> dict[str, Any]:
+        return await self._senses_set(True, conn)
+
+    async def _senses_resume(self, params: Any, conn: Any) -> dict[str, Any]:
+        return await self._senses_set(False, conn)
 
     # --- capability.execute -------------------------------------------------------------------------------------
 

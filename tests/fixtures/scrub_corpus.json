@@ -1,0 +1,14 @@
+[
+  {"text": "deploy key sk-test-4f9aB2cD8eF1gH3iJ5kL7m in title", "must_redact": ["sk-test-4f9aB2cD8eF1gH3iJ5kL7m"], "must_keep": ["deploy key", "in title"], "min_count": 1},
+  {"text": "aws AKIAABCDEFGHIJKLMNOP here", "must_redact": ["AKIAABCDEFGHIJKLMNOP"], "must_keep": ["aws", "here"], "min_count": 1},
+  {"text": "ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6 pushed", "must_redact": ["ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"], "must_keep": ["pushed"], "min_count": 1},
+  {"text": "slack xoxb-1234567890-abcdefghij", "must_redact": ["xoxb-1234567890-abcdefghij"], "must_keep": ["slack"], "min_count": 1},
+  {"text": "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlc2lnbmF0dXJl ok", "must_redact": ["eyJhbGciOiJIUzI1NiJ9"], "must_keep": ["jwt", " ok"], "min_count": 1},
+  {"text": "login password: hunter2! please", "must_redact": ["hunter2!"], "must_keep": ["login", "please"], "min_count": 1},
+  {"text": "Authorization: Bearer abcdefghijklmnop1234", "must_redact": ["abcdefghijklmnop1234"], "must_keep": ["Authorization"], "min_count": 1},
+  {"text": "key -----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n-----END RSA PRIVATE KEY----- end", "must_redact": ["MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu"], "must_keep": ["key ", " end"], "min_count": 1},
+  {"text": "opaque 9fK2xQ7pL4mZ8wR1vT6yB3nH token-free", "must_redact": ["9fK2xQ7pL4mZ8wR1vT6yB3nH"], "must_keep": ["opaque"], "min_count": 1},
+  {"text": "Quarterly planning — internationalization review 2026", "must_redact": [], "must_keep": ["Quarterly planning — internationalization review 2026"], "max_count": 0},
+  {"text": "Mary Noble – Inbox (3) – user@example.com", "must_redact": [], "must_keep": ["Mary Noble – Inbox (3) – user@example.com"], "max_count": 0},
+  {"text": "aaaaaaaaaaaaaaaaaaaaaaaa1 low entropy", "must_redact": [], "must_keep": ["aaaaaaaaaaaaaaaaaaaaaaaa1"], "max_count": 0}
+]

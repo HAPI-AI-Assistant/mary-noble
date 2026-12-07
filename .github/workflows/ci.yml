@@ -30,5 +30,7 @@ jobs:
         run: python tools/gen_schemas.py --check
       - name: Approver panel (Swift unit tests)
         run: swift test --package-path helpers/macos/approver
+      - name: face-helper (Swift unit tests)
+        run: swift test --package-path helpers/macos/helper
       - name: Tests
         run: pytest
