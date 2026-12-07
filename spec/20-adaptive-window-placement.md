@@ -9,7 +9,7 @@ Feeds: 09 (avatar movement), 15 (phase placement), 16 (Q51–Q54, U30–U31). HO
 
 ## 1. Purpose and scope
 
-When your screen situation changes — you switch a Brave tab or switch app/window focus — Mary's own floating windows (the FACE avatar and the HOVER web panels) **re-arrange themselves into the best available free space**: smoothly, unhurried, moving and resizing as needed, docking to a screen edge when no free rectangle is large enough. A window you placed by hand is left alone for a cooling-off period. Every automatic move — and the reasoning behind it — is logged.
+When your screen situation changes — you switch a Brave tab and switch app/window focus — Mary's own floating windows (the FACE avatar and the HOVER web panels) **re-arrange themselves into the best available free space**: smoothly, unhurried, moving and resizing as needed, "docking" to a screen edge when no free rectangle is large enough. A window you placed by hand is left alone for a cooling-off period. Every automatic move — and the reasoning behind it — is logged.
 
 Origin: user feature request 2026-12-07, four decisions made same day (below). "No rush" in the request is a **motion-quality requirement** (calm, slow animation), not an implementation-priority statement.
 
@@ -17,7 +17,7 @@ Origin: user feature request 2026-12-07, four decisions made same day (below). "
 
 | # | Decision |
 |---|---|
-| D1 | Trigger = Brave tab switches **plus** app/window focus changes. Space/display changes do **not** trigger re-placement. |
+| D1 | Trigger = Brave tab switches **plus** app/window focus changes  **plus**  Space/display changes. |
 | D2 | Two depths, user-switchable: geometry-only (default) and content-aware (opt-in). |
 | D3 | Both window kinds dance: avatar and HOVER panels, as one coordinated layout. |
 | D4 | Manual placement wins for a cooling-off period; plus hard requirement: **every change and the decision rationale is logged**. |
@@ -35,9 +35,9 @@ Origin: user feature request 2026-12-07, four decisions made same day (below). "
 |---|---|---|
 | Brave tab switch | Brave active-tab watcher | reuse TabRecorder's batched-AppleScript sampling approach (`Utils/TabRecorder` [FACE-LEGACY-adjacent]) as a **live feed**, not the JSONL recorder: poll active tab id+URL per Brave window at low frequency, emit on change. Incognito skipped, same as the recorder. |
 | App/window focus change | helper (Zone 0) | yabai signals (`application_activated`, `window_focused`) if yabai is present; fallback: helper NSWorkspace/AX focus observation. [ASSUMPTION: yabai present on Adam's machine — it already powers TabRecorder; fallback exists for machines without it] |
-| Space/display change | — | **explicitly not a trigger** (D1) |
+| Space/display change | helper (Zone 0) | yabai signals (`space_changed`, `display_changed`) / AX fallback — **is a trigger** (D1 as amended by Adam 2026-12-07); re-placement runs on the newly active space/display |
 
-AWP-001: triggers feed a **debounce**: rapid sequences (cmd-tabbing through five apps) collapse into one placement pass after a quiet interval [ASSUMPTION: 1.5 s quiet, max one pass per 5 s — "no rush" applies to reaction too].
+AWP-001: triggers feed a **debounce**: rapid sequences (cmd-tabbing through five apps, or a space switch storm) collapse into one placement pass after a quiet interval [ASSUMPTION: 1.5 s quiet, max one pass per 5 s — "no rush" applies to reaction too]. Space/display-change passes only act on windows visible on the now-active space; windows correctly placed on other spaces are left untouched [ASSUMPTION].
 AWP-002: the watcher only runs while auto-arrange mode is on; off = zero polling, zero events.
 AWP-003: denylist (SEN-002) applies to the trigger itself: if the newly focused app/tab is denylisted, **no placement pass happens at all** and nothing about it is logged beyond a gap — same rule as senses.
 
@@ -58,7 +58,7 @@ AWP-012: mode switching is a user action (tray menu + command). The active mode 
 
 ### 3.3 The placement solver
 
-Deterministic first, content-aware as a scorer upgrade — no LLM in the loop for geometry mode [ASSUMPTION: keeps it fast, testable, and free; an LLM "ideal position" judgement is exactly the kind of vagueness this system avoids]:
+Deterministic first, content-aware as a scorer upgrade — no LLM in the loop for geometry mode [ASSUMPTION: keeps it fast, testable, and free; an LLM "ideal position" judgement is exactly the kind of vagueness this system avoids — sentence restored after accidental truncation in edit, confirm wording is still yours]:
 
 1. compute free space: the display's usable frame minus all non-Mary window frames → maximal empty rectangles (largest-first)
 2. weight rectangles: prefer ones that don't intersect the active window at all; prefer right/bottom edges [ASSUMPTION — habit from the legacy HUD resting place; configurable]
@@ -168,7 +168,7 @@ Geometry mode's only new data is window rectangles — less than the S0 timeline
 
 | # | Question | Default | 
 |---|---|---|
-| Q51 | Phase placement — proposed Phase 2 alongside the other senses-adjacent features (DJ/Discord), or earlier because it's pure UI and needs no cloud model? | Phase 2 with P2.8 |
+| ~~Q51~~ | **DECIDED 2026-12-07: before the other Phase-2 features** — it is pure UI, needs no cloud model, and is wanted early | — | — |
 | Q52 | May the helper depend on yabai when present (it's already on your machine for TabRecorder), or must everything work through plain macOS APIs only? | yabai-when-present + fallback |
 | Q53 | Content-aware mode: worth building at all in v1 of this feature, or geometry-only first with content mode deferred until it proves insufficient? | geometry v1, content mode specced but built second |
 | Q54 | Should edge-docked panels auto-undock when space reappears, or stay docked until you undock them? | auto-undock |
