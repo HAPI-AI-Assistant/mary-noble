@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/health.json",
+  "title": "HealthState",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "components",
+    "safe_mode"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "safe_mode": {
+      "type": "boolean"
+    },
+    "components": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "kernel",
+          "core",
+          "voice",
+          "helper",
+          "shell",
+          "telegram",
+          "audit_chain",
+          "ollama"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "up",
+              "starting",
+              "degraded",
+              "down"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "since": {
+            "$ref": "common.json#/$defs/Ts"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/hello.json",
+  "title": "Hello",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "protocol",
+    "persona",
+    "route",
+    "senses",
+    "voice",
+    "budgets",
+    "policy_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "protocol": {
+      "type": "integer"
+    },
+    "persona": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "brain",
+        "local_model"
+      ],
+      "properties": {
+        "brain": {
+          "enum": [
+            "local",
+            "cloud"
+          ]
+        },
+        "local_model": {
+          "type": "string"
+        },
+        "cloud_model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "num_ctx": {
+          "type": "integer"
+        }
+      }
+    },
+    "senses": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mic",
+        "wake_word"
+      ],
+      "properties": {
+        "mic": {
+          "enum": [
+            "off",
+            "ptt",
+            "wake_armed",
+            "listening",
+            "muted"
+          ]
+        },
+        "wake_word": {
+          "type": "string"
+        },
+        "stt_max_audio_seconds": {
+          "type": "number"
+        }
+      }
+    },
+    "budgets": {
+      "type": "object"
+    },
+    "policy_version": {
+      "type": "string",
+      "pattern": "^pol_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "safe_mode": {
+      "type": "boolean"
+    }
+  }
+}

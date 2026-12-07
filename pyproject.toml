@@ -1,0 +1,43 @@
+[project]
+name = "mary-noble"
+version = "0.0.1"
+description = "Mary Noble — local-first macOS assistant (FACE). See SPEC.md and spec/."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "pydantic==2.14.4",
+  "jsonschema==4.26.0",
+  "referencing==0.37.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "ruff==0.17.6",
+  "datamodel-code-generator==0.105.0",
+  "sqlite-vec==0.1.9",
+]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["kernel*", "core*"]
+
+[tool.setuptools.package-data]
+"*" = ["json/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+  "needs_real_mac: requires real Mac hardware/TCC grants; xfailed on the cloud VM",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["kernel/face_schemas/models", "core/schemas"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "RUF"]

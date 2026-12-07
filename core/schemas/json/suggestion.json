@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/suggestion.json",
+  "title": "Suggestion",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "created_at",
+    "kind",
+    "reason",
+    "state",
+    "interrupt_cost"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^sug_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "created_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "expires_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "kind": {
+      "enum": [
+        "reminder",
+        "conflict",
+        "brief",
+        "stuck",
+        "mail_vip",
+        "deadline",
+        "capability_gap",
+        "selfedit",
+        "other"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 80
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "say": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "action": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "capability",
+            "args"
+          ],
+          "properties": {
+            "capability": {
+              "$ref": "common.json#/$defs/CapabilityId"
+            },
+            "args": {
+              "type": "object"
+            }
+          }
+        },
+        "workshop_intent": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "state": {
+      "enum": [
+        "new",
+        "shown",
+        "accepted",
+        "dismissed",
+        "expired"
+      ]
+    },
+    "dismiss_reason": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "interrupt_cost": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "urgent": {
+      "type": "boolean"
+    }
+  }
+}

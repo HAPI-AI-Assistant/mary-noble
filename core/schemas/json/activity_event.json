@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/activity_event.json",
+  "title": "ActivityEvent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "ts",
+    "level",
+    "app",
+    "bundle_id",
+    "sensitivity",
+    "trust"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^ae_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "ts": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "level": {
+      "enum": [
+        "s0",
+        "s1"
+      ]
+    },
+    "app": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "bundle_id": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "url": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 8192
+    },
+    "text_hash": {
+      "$ref": "common.json#/$defs/Sha256"
+    },
+    "redactions": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "idle": {
+      "type": "boolean"
+    },
+    "sensitivity": {
+      "const": "personal"
+    },
+    "trust": {
+      "const": "external"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "level": {
+            "const": "s1"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "text_hash"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/action_record.json",
+  "title": "ActionRecord",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "ts",
+    "actor",
+    "capability",
+    "args",
+    "why",
+    "risk",
+    "approval",
+    "result"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^act_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "ts": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role"
+      ],
+      "properties": {
+        "role": {
+          "$ref": "common.json#/$defs/Role"
+        },
+        "model": {
+          "type": "string"
+        },
+        "route": {
+          "enum": [
+            "local",
+            "cloud"
+          ]
+        }
+      }
+    },
+    "capability": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+@[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "args": {
+      "type": "object"
+    },
+    "why": {
+      "type": "string",
+      "maxLength": 240
+    },
+    "context_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 80
+      }
+    },
+    "taint": {
+      "type": "boolean"
+    },
+    "risk": {
+      "$ref": "common.json#/$defs/Tier"
+    },
+    "effective_risk": {
+      "$ref": "common.json#/$defs/Tier"
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "auto_t0",
+            "standing_order",
+            "human",
+            "none_denied"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "channel": {
+          "$ref": "common.json#/$defs/Channel"
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^pol_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "started",
+            "ok",
+            "error",
+            "denied",
+            "cancelled",
+            "interrupted",
+            "dry_run"
+          ]
+        },
+        "receipt": {
+          "type": "string",
+          "pattern": "^rcpt_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "error_code": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "undo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "available"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "undone_by": {
+          "type": "string",
+          "pattern": "^act_[0-9A-HJKMNP-TV-Z]{26}$"
+        }
+      }
+    },
+    "supersedes": {
+      "type": "string",
+      "pattern": "^act_[0-9A-HJKMNP-TV-Z]{26}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "approval": {
+            "properties": {
+              "mode": {
+                "const": "human"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "approval": {
+            "required": [
+              "ref",
+              "by",
+              "channel"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "approval": {
+            "properties": {
+              "mode": {
+                "const": "standing_order"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "approval": {
+            "required": [
+              "ref"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

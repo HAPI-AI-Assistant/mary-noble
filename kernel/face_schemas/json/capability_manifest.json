@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/capability_manifest.json",
+  "title": "CapabilityManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "version",
+    "summary",
+    "origin",
+    "risk",
+    "reversible",
+    "permissions",
+    "network",
+    "secrets"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "common.json#/$defs/CapabilityId"
+    },
+    "version": {
+      "$ref": "common.json#/$defs/Semver"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 140
+    },
+    "origin": {
+      "enum": [
+        "builtin",
+        "generated",
+        "mcp"
+      ]
+    },
+    "risk": {
+      "$ref": "common.json#/$defs/CapTier"
+    },
+    "reversible": {
+      "type": "boolean"
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*:(read|write)$"
+      }
+    },
+    "network": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+      }
+    },
+    "secrets": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      }
+    },
+    "fs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "read": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "write": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "entrypoint": {
+      "type": "string",
+      "default": "run.py"
+    },
+    "timeout_s": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 600,
+      "default": 30
+    },
+    "rate_limit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max",
+        "per_s"
+      ],
+      "properties": {
+        "max": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "per_s": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "supports_dry_run": {
+      "type": "boolean",
+      "default": false
+    },
+    "output_sensitivity": {
+      "enum": [
+        "personal",
+        "public"
+      ],
+      "default": "personal"
+    },
+    "output_trust": {
+      "enum": [
+        "user",
+        "own_memory",
+        "external"
+      ],
+      "default": "own_memory"
+    },
+    "probation_uses": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 50
+    },
+    "mcp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "server",
+        "tool"
+      ],
+      "properties": {
+        "server": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      }
+    },
+    "generated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "proposal"
+      ],
+      "properties": {
+        "proposal": {
+          "type": "string",
+          "pattern": "^wsp_[0-9A-HJKMNP-TV-Z]{26}$"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "reversible": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "risk": {
+            "const": "T2"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "origin": {
+            "const": "mcp"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "mcp"
+        ],
+        "properties": {
+          "output_trust": {
+            "const": "external"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "origin": {
+            "const": "generated"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "generated"
+        ]
+      }
+    }
+  ]
+}

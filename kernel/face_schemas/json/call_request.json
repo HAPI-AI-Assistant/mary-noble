@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/call_request.json",
+  "title": "CallRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "capability",
+    "args",
+    "why",
+    "actor"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "capability": {
+      "$ref": "common.json#/$defs/CapabilityId"
+    },
+    "version_req": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "args": {
+      "type": "object"
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role"
+      ],
+      "properties": {
+        "role": {
+          "$ref": "common.json#/$defs/Role"
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "route": {
+          "enum": [
+            "local",
+            "cloud"
+          ]
+        }
+      }
+    },
+    "conv": {
+      "type": "string",
+      "pattern": "^conv_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "turn": {
+      "type": "string",
+      "pattern": "^turn_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "task": {
+      "type": "string",
+      "pattern": "^task_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "context": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "trust",
+          "sensitivity"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "trust": {
+            "$ref": "common.json#/$defs/Trust"
+          },
+          "sensitivity": {
+            "$ref": "common.json#/$defs/Sensitivity"
+          }
+        }
+      }
+    },
+    "dry_run": {
+      "type": "boolean",
+      "default": false
+    },
+    "idempotency_key": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "wait": {
+      "enum": [
+        "none",
+        "decision",
+        "result"
+      ],
+      "default": "result"
+    }
+  }
+}

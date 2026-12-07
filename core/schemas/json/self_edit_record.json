@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/self_edit_record.json",
+  "title": "SelfEditRecord",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "ts",
+    "proposal",
+    "zone",
+    "diff_hash",
+    "coder",
+    "challenger",
+    "decision",
+    "outcome"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^se_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "ts": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "proposal": {
+      "type": "string",
+      "pattern": "^wsp_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "zone": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "diff_hash": {
+      "$ref": "common.json#/$defs/Sha256"
+    },
+    "prompt_hash": {
+      "$ref": "common.json#/$defs/Sha256"
+    },
+    "coder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool",
+        "version"
+      ],
+      "properties": {
+        "tool": {
+          "const": "devin-cli"
+        },
+        "version": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        }
+      }
+    },
+    "challenger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "vendor",
+        "report_ref"
+      ],
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "report_ref": {
+          "type": "string"
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "human",
+            "auto_merge"
+          ]
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^apr_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "by": {
+          "type": "string"
+        },
+        "channel": {
+          "$ref": "common.json#/$defs/Channel"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "human"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "approval_id",
+              "by",
+              "channel"
+            ]
+          }
+        }
+      ]
+    },
+    "tag_before": {
+      "type": "string"
+    },
+    "tag_after": {
+      "type": "string"
+    },
+    "outcome": {
+      "enum": [
+        "healthy",
+        "rolled_back_auto",
+        "reverted_by_user",
+        "pending"
+      ]
+    },
+    "revert_of": {
+      "type": "string",
+      "pattern": "^se_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "digest_included": {
+      "type": "boolean"
+    }
+  }
+}

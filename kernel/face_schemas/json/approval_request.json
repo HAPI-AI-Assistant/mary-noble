@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/approval_request.json",
+  "title": "ApprovalRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "created_at",
+    "expires_at",
+    "nonce",
+    "kind",
+    "tier",
+    "subject",
+    "payload_hash",
+    "summary_plain",
+    "summary_public",
+    "facts",
+    "channels_allowed"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^apr_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "created_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "expires_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "kind": {
+      "enum": [
+        "action",
+        "policy_change",
+        "capability_activation",
+        "selfedit_merge",
+        "standing_order"
+      ]
+    },
+    "tier": {
+      "enum": [
+        "T1",
+        "T2",
+        "T3"
+      ]
+    },
+    "subject": {
+      "type": "string",
+      "pattern": "^(act|draft|wsp|so)_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "payload_hash": {
+      "$ref": "common.json#/$defs/Sha256"
+    },
+    "summary_plain": {
+      "type": "string",
+      "maxLength": 600
+    },
+    "summary_public": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "mary_says": {
+      "type": "string",
+      "maxLength": 600
+    },
+    "facts": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "value"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "kind": {
+            "enum": [
+              "what",
+              "touches",
+              "permission",
+              "network",
+              "secret",
+              "diff_stat",
+              "undo",
+              "expiry",
+              "other"
+            ]
+          }
+        }
+      }
+    },
+    "risks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "text",
+          "source"
+        ],
+        "properties": {
+          "severity": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    "diff_ref": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "undo_hint": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "high_attention": {
+      "type": "boolean"
+    },
+    "channels_allowed": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "common.json#/$defs/Channel"
+      }
+    }
+  }
+}

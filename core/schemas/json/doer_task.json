@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/doer_task.json",
+  "title": "DoerTask",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "conv",
+    "turn",
+    "request",
+    "state",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^task_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "conv": {
+      "type": "string",
+      "pattern": "^conv_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "turn": {
+      "type": "string",
+      "pattern": "^turn_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "request": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "state": {
+      "enum": [
+        "queued",
+        "running",
+        "awaiting_approval",
+        "done",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "status_line": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "estimate_s": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "notify_on_complete": {
+      "type": "boolean"
+    },
+    "cancel_requested": {
+      "type": "boolean"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^act_[0-9A-HJKMNP-TV-Z]{26}$"
+      }
+    },
+    "result_summary": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "error": {
+      "$ref": "common.json#/$defs/ErrorObject"
+    },
+    "created_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "updated_at": {
+      "$ref": "common.json#/$defs/Ts"
+    }
+  }
+}

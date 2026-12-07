@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/event_envelope.json",
+  "title": "BusMessage",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "id",
+        "seq",
+        "ts",
+        "topic",
+        "data"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "kind": {
+          "const": "event"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^evt_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ts": {
+          "$ref": "common.json#/$defs/Ts"
+        },
+        "topic": {
+          "type": "string",
+          "pattern": "^[a-z]+(\\.[a-z_]+)+$"
+        },
+        "conv": {
+          "type": "string",
+          "pattern": "^conv_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "turn": {
+          "type": "string",
+          "pattern": "^turn_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "cause": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "trust": {
+          "$ref": "common.json#/$defs/Trust"
+        },
+        "sens": {
+          "enum": [
+            "personal",
+            "public"
+          ]
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "id",
+        "name",
+        "data"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "kind": {
+          "const": "command"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z]+(\\.[a-z_]+)+$|^sync$"
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "cmd"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "kind": {
+          "enum": [
+            "ack",
+            "error"
+          ]
+        },
+        "cmd": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "error": {
+          "$ref": "common.json#/$defs/ErrorObject"
+        }
+      }
+    }
+  ]
+}
