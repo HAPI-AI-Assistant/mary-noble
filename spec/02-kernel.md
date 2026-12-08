@@ -79,7 +79,9 @@ Profiles are generated at kernel start (or on policy change) from templates in t
 (deny file-read* (subpath "<REPO>/kernel") (subpath "<REPO>/helpers/macos"))
 (deny file-read* (regex #"<REPO>/.*\.sb$"))
 
-;; Zone 3 + runtime writes. NOTE: core has NO write access to the repo at all —
+;; Zone 3 + runtime reads/writes. NOTE: core has NO write access to the repo at all —
+(allow file-read* (subpath "<FACE_DATA>") (subpath "<VAULT>/Life/FACE") (subpath "<VAULT>/.git"))
+
 ;; capabilities and core code change only via the workshop (kernel-owned).
 ;; Zone 3 data (persona prompt, preferences, routines, memory notes) lives in
 ;; the vault and FACE data dir, not the repo [ASSUMPTION - confirmed in 03/06].
@@ -113,6 +115,9 @@ Profiles are generated at kernel start (or on policy change) from templates in t
 ;; carrying the request, worker does the TLS call, response returns over the worker pipe.]
 ;; everything else stays denied by (deny default)
 (allow network-outbound (remote ip "localhost:*"))
+;; SBPL operation for listen() is network-inbound, not network-bind (measured 2026-12-08).
+;; As above, "localhost" is the only useful host token SBPL accepts here and includes LAN interfaces.
+(allow network-inbound (local ip "localhost:*"))
 ```
 
 KER-010: `<REPO>`, `<FACE_DATA>`, `<FACE_KERNEL>`, `<VAULT>` are substituted at generation time. Substitution MUST use fully resolved real paths (e.g. `/private/tmp/...`, never a symlinked `/tmp/...`): sandbox rules match real paths, so an unresolved symlinked substitution silently disables the deny it was meant to express — measured 2026-12-07 (writes and chflags into the kernel tree were ALLOWED with an unresolved substitution). `system.sb` import is best-effort (path varies by macOS version); generation fails closed if missing **[U-03]**.

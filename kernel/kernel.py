@@ -33,6 +33,7 @@ from kernel.policy.matchers import glob_match
 from kernel.registry import Capability, Registry
 from kernel.rpc import K_CORE, KUI, Connection, Method, RpcServer
 from kernel.secrets import SecretError, SecretStore, check_name, scrub
+from kernel.supervision import CoreSupervisor
 from kernel.workers import WorkerOutcome, run_worker
 
 KERNEL_VERSION = "0.1.0"
@@ -115,6 +116,8 @@ class Kernel:
         verify_interval_s: float = 86400.0,
         secret_store: SecretStore | None = None,
         helper_binary: Path | None = None,
+        spawn_core: bool = False,
+        bus_port: int = 8000,
     ) -> None:
         self.paths = paths
         self.clock = clock
@@ -136,6 +139,10 @@ class Kernel:
         self.helper = HelperLink(helper_binary) if helper_binary else None
         self.helper_error: str | None = None
         self.senses_paused = False  # kernel-owned indicator truth (SEN-004)
+        self.core_supervisor = (
+            CoreSupervisor(self, python_exe=self.python_exe, bus_port=bus_port) if spawn_core else None
+        )
+        self.core_error: str | None = None
         self.rpc = RpcServer(self._methods(), ui_token=lambda: self._ui_token, on_session=self._re_present)
 
     # --- startup self-test (spec/02 §3.2; installed-tree/uchg checks arrive with P0.3/P1) ----------------------
@@ -188,6 +195,14 @@ class Kernel:
             self.audit.append(
                 "system", {"event": "kernel.safe_mode", "ts": self.clock(), "reasons": self.safe_mode_reasons}
             )
+        if self.core_supervisor is not None:
+            try:
+                await self.core_supervisor.start()
+            except Exception as e:
+                self.core_error = str(e)[:300]
+                self.audit.append(
+                    "system", {"event": "core.spawn_failed", "ts": self.clock(), "error": self.core_error}
+                )
         self._bg.append(asyncio.create_task(self._maintenance()))
 
     async def _maintenance(self) -> None:
@@ -257,6 +272,8 @@ class Kernel:
             if not p.done.done():
                 p.done.cancel()
         self.paths.ui_sock.unlink(missing_ok=True)
+        if self.core_supervisor is not None:
+            await self.core_supervisor.stop()
         if self.helper is not None:
             await self.helper.stop()
         self.audit.close()
@@ -425,6 +442,8 @@ class Kernel:
             "probes": [{"profile": r.profile, "ok": r.ok, "failures": list(r.failures)} for r in self.probe_reports],
             "senses": "paused" if self.senses_paused else "on",
             "helper": await self._helper_status(),
+            "core": self.core_supervisor.status() if self.core_supervisor is not None else {"state": "not_configured"},
+            "core_error": self.core_error,
         }
 
     async def _helper_status(self) -> dict[str, Any]:
