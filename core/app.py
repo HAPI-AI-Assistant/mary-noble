@@ -58,6 +58,16 @@ class Core:
         if self.link is not None:
             await self.link.connect()
             self.kernel_hello = await self.link.call("session.hello", {})
+            try:
+                policy = await self.link.call("policy.get_effective", {})
+                version = policy.get("policy", {}).get("meta", {}).get("version")
+                self.bus.hello["policy_version"] = version or self.bus.hello["policy_version"]
+            except Exception:
+                pass  # hello still valid with the zero-policy placeholder; kernel health loop reports reality
+            self.bus.hello["kernel_version"] = self.kernel_hello.get("kernel_version", "unknown")
+            schemas = self.kernel_hello.get("schema_versions")
+            if isinstance(schemas, dict) and schemas:
+                self.bus.hello["schema_versions"] = schemas
             self._health_task = asyncio.create_task(self._health_loop(), name="core-health")
         await self.bus.start()
 

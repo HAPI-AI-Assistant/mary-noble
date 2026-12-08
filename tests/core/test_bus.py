@@ -44,6 +44,9 @@ def test_token_and_subprotocol_auth():
             with pytest.raises(InvalidStatus, match="403"):
                 async with connect(uri, subprotocols=["token.abc123"]):
                     pass
+            with pytest.raises(InvalidStatus, match="403"):
+                async with connect(uri, subprotocols=[PROTOCOL]):  # bus protocol but no token at all
+                    pass
             async with connect(uri, subprotocols=[PROTOCOL, "token.abc123"]) as ws:
                 assert ws.subprotocol == PROTOCOL
                 msg = json.loads(await ws.recv())
