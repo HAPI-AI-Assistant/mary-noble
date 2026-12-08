@@ -110,7 +110,15 @@ def core_profile(*, repo: Path, face_data: Path, vault: Path, face_kernel: Path)
     profile = render(_template("core.sb.tmpl"), values)
     exes, py_roots = interpreter_paths()
     interp = "".join(render(' (subpath "<P>")', {"P": r}) for r in py_roots)
-    interp = "(allow file-read*" + interp + ")" + chr(10) + "(allow process-exec" + "".join(render(' (literal "<P>")', {"P": e}) for e in exes) + ")"
+    interp = (
+        "(allow file-read*"
+        + interp
+        + ")"
+        + chr(10)
+        + "(allow process-exec"
+        + "".join(render(' (literal "<P>")', {"P": e}) for e in exes)
+        + ")"
+    )
     profile = re.sub(r"^;;@INTERP$", interp, profile, count=1, flags=re.M)
     _check_q17(profile)
     return profile

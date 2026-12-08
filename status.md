@@ -2,28 +2,27 @@
 
 > The single source of truth for where this project stands. Updated by the project owner; never silently mutated by a codebase.
 
-Last updated: `2026-12-07`
+Last updated: `2026-12-08`
 
 ---
 
 ## Phase
 
-Current: **specification** — detailed spec complete (spec/00–16, Draft v0.1). Gate 1 approved; all gate questions Q17–Q29 decided. Ready for Phase 0 implementation pending your go.
+Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next implementation package is P0.7 (bus + core skeleton). Development sessions are moving from the cloud macOS VM to local Devin on Adam's Mac (Q32 decided 2026-12-08).
 
 ## Next step
 
-- [ ] Your go-ahead on the detailed spec (or corrections) — then Phase 0 per `spec/15-roadmap-and-wbs.md` (P0.1 scaffolding first).
-- [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, session location, vault location, hotkey — none blocking spec acceptance.
+- [ ] Repair the verification gate first: GitHub CI is red (`pip` hits Homebrew externally-managed Python) and local ruff reports 13 errors. Then start P0.7 from a clean branch.
+- [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, vault location, hotkey — none blocking P0.7. Q32 decided 2026-12-08: implementation sessions run locally in this repo on Adam's Mac.
 
 - [ ] Review `spec/17-dj-mode.md` (new, Draft v0.1) and answer Q35–Q39 (spec/16 §2); notably Q36 (taint treatment of screen descriptor) and Q39 (Spotify AI-ingestion clause). Not blocking Phase 0; DJ is Phase 2 (P2.8, spike first).
 - [ ] Review `spec/18-discord-moment-share.md` (new, Draft v0.1) and answer Q40–Q44 (spec/16 §2); notably Q40 (Discord as a new egress surface beyond Mac+Telegram) and Q41 (approval tier for screen shares). Not blocking Phase 0; proposed Phase 2.
 - [ ] Review `spec/19-ai-media-editor.md` (new, Draft v0.1) and answer Q45–Q50 (spec/16 §2); notably Q45 (input legality/boundary) and Q50 (placement — proposed experimental, post-P3). Not blocking Phase 0.
 - [ ] Review `spec/20-adaptive-window-placement.md` (new, Draft v0.1) and answer Q51–Q54 (spec/16 §2). Your four decisions of 2026-12-07 are baked in (triggers, both-depths-switchable, both window kinds, pin + full decision logging). Not blocking Phase 0; proposed Phase 2.
-- [ ] Review `spec/20-adaptive-window-placement.md` (new, Draft v0.1) and answer Q51–Q54 (spec/16 §2). Your four decisions of 2026-12-07 are baked in (triggers, both-depths-switchable, both window kinds, pin + full decision logging). Not blocking Phase 0; proposed Phase 2.
 
 ## Blockers
 
-- none
+- GitHub CI on `main` is red; local ruff also fails. Pytest passes locally, but merges should not continue until the verification gate is green.
 
 ## Open questions
 
@@ -34,9 +33,9 @@ Current: **specification** — detailed spec complete (spec/00–16, Draft v0.1)
 
 ## Recent decisions
 
-- 2026-12-07 — Stage-1 build started in cloud: session https://app.devin.ai/sessions/152caa7cf1b24739a9e792ac23a55222 (macOS VM), bound by `cloud/stage1-session-brief.md`. First P0 session produced nothing (suspended idle). Rule: one PR per work package, Adam merges; VM-impossible behavior flagged `needs-real-mac`.
+- 2026-12-08 — Implementation sessions move from the cloud macOS VM to local Devin on Adam's Mac; Q32 decided accordingly. Rationale: real-Mac validation and direct access to local constraints. Owner: Adam.
 
-- 2026-12-07 — New behavior requested: **adaptive window placement** (avatar + HOVER panels reposition smoothly on tab/focus changes). Decided by Adam same day: triggers = Brave tabs + app/window focus (not spaces); geometry-first with switchable content-aware mode; both window kinds; manual placement pins for a cooling-off period; every move + rationale logged. Written as `spec/20-adaptive-window-placement.md` (Draft v0.1, **unreviewed**); open items Q51–Q54, U30–U31. Owner: Adam.
+- 2026-12-07 — Stage-1 build started in cloud: session https://app.devin.ai/sessions/152caa7cf1b24739a9e792ac23a55222 (macOS VM), bound by `cloud/stage1-session-brief.md`. First P0 session produced nothing (suspended idle). Rule: one PR per work package, Adam merges; VM-impossible behavior flagged `needs-real-mac`.
 
 - 2026-12-07 — New behavior requested: **adaptive window placement** (avatar + HOVER panels reposition smoothly on tab/focus changes). Decided by Adam same day: triggers = Brave tabs + app/window focus (not spaces); geometry-first with switchable content-aware mode; both window kinds; manual placement pins for a cooling-off period; every move + rationale logged. Written as `spec/20-adaptive-window-placement.md` (Draft v0.1, **unreviewed**); open items Q51–Q54, U30–U31. Owner: Adam.
 

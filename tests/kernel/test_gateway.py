@@ -1,4 +1,5 @@
 """KER-T10/T11: model gateway enforcement — sensitivity, budget, routing, audit hygiene."""
+
 import asyncio
 import io
 import json
@@ -15,10 +16,20 @@ POLICY_DOC = {
         "monthly_budget_usd": 10.0,
         "personal_cloud_sources": [],
         "route": [
-            {"name": "local", "kind": "local", "max_sensitivity": "personal",
-             "models": ["qwen3:8b"], "cost_per_mtok": {"qwen3:8b": {"input": 0.0, "output": 0.0}}},
-            {"name": "cloud", "kind": "cloud", "max_sensitivity": "public",
-             "models": ["anthropic/x"], "cost_per_mtok": {"anthropic/x": {"input": 3.0, "output": 15.0}}},
+            {
+                "name": "local",
+                "kind": "local",
+                "max_sensitivity": "personal",
+                "models": ["qwen3:8b"],
+                "cost_per_mtok": {"qwen3:8b": {"input": 0.0, "output": 0.0}},
+            },
+            {
+                "name": "cloud",
+                "kind": "cloud",
+                "max_sensitivity": "public",
+                "models": ["anthropic/x"],
+                "cost_per_mtok": {"anthropic/x": {"input": 3.0, "output": 15.0}},
+            },
         ],
     }
 }
@@ -46,8 +57,7 @@ class FakeSecrets:
 
 
 def ollama_response(text="hello", prompt=10, completion=5):
-    body = json.dumps({"message": {"content": text},
-                       "prompt_eval_count": prompt, "eval_count": completion}).encode()
+    body = json.dumps({"message": {"content": text}, "prompt_eval_count": prompt, "eval_count": completion}).encode()
     return io.BytesIO(body)
 
 
@@ -77,8 +87,14 @@ def test_unknown_route_is_model_route_unknown_and_audited():
 def test_personal_message_blocked_on_public_cloud_route():
     a = FakeAudit()
     with pytest.raises(KernelError) as ei:
-        complete(gw(audit=a), {"role": "talker", "route": "cloud",
-                               "messages": [msg("secret", sensitivity="personal", source_kind="notes")]})
+        complete(
+            gw(audit=a),
+            {
+                "role": "talker",
+                "route": "cloud",
+                "messages": [msg("secret", sensitivity="personal", source_kind="notes")],
+            },
+        )
     assert ei.value.code == "model.sensitivity_blocked"
     assert a.rows_out[-1].record["status"] == "blocked_sensitivity"
 
@@ -92,6 +108,7 @@ def test_budget_block_when_monthly_cap_exceeded():
     a = FakeAudit()
     # pre-seed this month's spend over the $10 cap
     from kernel import face_schemas as fs
+
     a.append("model_call", {"ts": fs.now_ts(), "cost_usd": 11.0})
     with pytest.raises(KernelError) as ei:
         complete(gw(audit=a), {"role": "talker", "route": "cloud", "messages": [msg("hi")]})

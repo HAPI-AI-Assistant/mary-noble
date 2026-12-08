@@ -32,7 +32,7 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 |---|---|---|---|---|
 | Q30 | Mail backend: Apple Mail via helper (local, already granted) vs Gmail API (AISecretary heritage, cloud tokens) | 07 §4.8 | Apple Mail via helper first | — needed by Phase 3 |
 | Q31 | Is `spec/` workshop-editable with human approval, or hard-protected? | 08 WRK-003 | hard-protected — specs are your contract | — |
-| Q32 | Where implementation sessions run: this repo directly vs HAPI GitHub org | 15 §12 | this repo directly | — |
+| Q32 | Where implementation sessions run: this repo directly vs HAPI GitHub org | 15 §12 | this repo directly | **local Devin on Adam's Mac, in this repo (2026-12-08)** |
 | Q33 | `Life/FACE/` as vault location for memory | 06 §11 | yes, as speced | — |
 | Q34 | Kill-switch hotkey `Control+Alt+M` clash check | 05 §11 | keep unless it clashes | — |
 | Q35 | DJ: pool source and Spotify access | 17 §11 | Web API OAuth (Premium) read of listed playlists + queue handoff | — |

@@ -126,10 +126,7 @@ class ModelGateway:
     def _check_budget(self, route: dict[str, Any], model: str, messages: list[dict[str, Any]], max_tokens: int) -> None:
         cost = self._cost_table(route, model)
         budget = float(route["_egress"].get("monthly_budget_usd") or 0.0)
-        est = (
-            sum(_est_tokens(m["content"]) for m in messages) / 1e6 * cost["input"]
-            + max_tokens / 1e6 * cost["output"]
-        )
+        est = sum(_est_tokens(m["content"]) for m in messages) / 1e6 * cost["input"] + max_tokens / 1e6 * cost["output"]
         if est == 0.0:
             return  # free model — budget never applies
         if self._monthly_spend() + est > budget:
@@ -185,7 +182,9 @@ class ModelGateway:
 
     # ---- dispatch -----------------------------------------------------------
 
-    def _http_json_lines(self, url: str, payload: dict[str, Any], headers: dict[str, str], timeout: float) -> Iterator[dict[str, Any]]:
+    def _http_json_lines(
+        self, url: str, payload: dict[str, Any], headers: dict[str, str], timeout: float
+    ) -> Iterator[dict[str, Any]]:
         body = json.dumps(payload).encode()
         req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", **headers})
         with self._urlopen(req, timeout=timeout) as resp:
@@ -202,7 +201,9 @@ class ModelGateway:
                 except json.JSONDecodeError:
                     continue
 
-    def _ollama_payload(self, model: str, messages: list[dict[str, Any]], params: dict[str, Any], stream: bool) -> dict[str, Any]:
+    def _ollama_payload(
+        self, model: str, messages: list[dict[str, Any]], params: dict[str, Any], stream: bool
+    ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
@@ -215,7 +216,9 @@ class ModelGateway:
             payload["format"] = params["schema_hint"] if isinstance(params["schema_hint"], (dict, list)) else "json"
         return payload
 
-    def _openrouter_payload(self, model: str, messages: list[dict[str, Any]], params: dict[str, Any], stream: bool) -> dict[str, Any]:
+    def _openrouter_payload(
+        self, model: str, messages: list[dict[str, Any]], params: dict[str, Any], stream: bool
+    ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
@@ -226,9 +229,13 @@ class ModelGateway:
             payload["temperature"] = float(params["temperature"])
         return payload
 
-    def _dispatch(self, route: dict[str, Any], model: str, messages: list[dict[str, Any]], params: dict[str, Any], stream: bool) -> Iterator[dict[str, Any]]:
+    def _dispatch(
+        self, route: dict[str, Any], model: str, messages: list[dict[str, Any]], params: dict[str, Any], stream: bool
+    ) -> Iterator[dict[str, Any]]:
         if route["kind"] == "local":
-            yield from self._http_json_lines(OLLAMA_URL, self._ollama_payload(model, messages, params, stream), {}, 120.0)
+            yield from self._http_json_lines(
+                OLLAMA_URL, self._ollama_payload(model, messages, params, stream), {}, 120.0
+            )
         else:
             key = self.secrets.get("openrouter_api_key")
             if not key:
@@ -246,7 +253,10 @@ class ModelGateway:
         if route_kind == "local":
             delta = (obj.get("message") or {}).get("content") or ""
             if obj.get("done"):
-                usage = {"prompt": int(obj.get("prompt_eval_count") or 0), "completion": int(obj.get("eval_count") or 0)}
+                usage = {
+                    "prompt": int(obj.get("prompt_eval_count") or 0),
+                    "completion": int(obj.get("eval_count") or 0),
+                }
                 return delta, usage, True
             return delta, None, False
         choices = obj.get("choices") or []
@@ -258,7 +268,10 @@ class ModelGateway:
         usage_obj = obj.get("usage")
         usage = None
         if usage_obj:
-            usage = {"prompt": int(usage_obj.get("prompt_tokens") or 0), "completion": int(usage_obj.get("completion_tokens") or 0)}
+            usage = {
+                "prompt": int(usage_obj.get("prompt_tokens") or 0),
+                "completion": int(usage_obj.get("completion_tokens") or 0),
+            }
         return delta, usage, done
 
     # ---- public API -----------------------------------------------------------
@@ -288,12 +301,12 @@ class ModelGateway:
                 try:
                     text, usage = "", {"prompt": 0, "completion": 0}
                     for obj in self._dispatch(route, model, messages, {**params, "max_tokens": max_tokens}, False):
-                        delta, u, done = self._parse_chunk(route["kind"], obj)
+                        delta, u, _done = self._parse_chunk(route["kind"], obj)
                         text += delta
                         if u:
                             usage = u
                     return text, usage, int((time.monotonic() - start) * 1000)
-                except TRANSIENT as e:  # noqa: PERF203
+                except TRANSIENT as e:
                     last_exc = e
                     if attempt == attempts - 1:
                         raise
@@ -309,9 +322,15 @@ class ModelGateway:
             return {"content": text, "usage": usage, "route": route["name"], "model": model}
         finally:
             self._record(
-                role=params["role"], route=route, model=model, messages=messages,
-                status=status, tokens=tokens, latency_ms=latency,
-                conv=params.get("conv"), turn=params.get("turn"),
+                role=params["role"],
+                route=route,
+                model=model,
+                messages=messages,
+                status=status,
+                tokens=tokens,
+                latency_ms=latency,
+                conv=params.get("conv"),
+                turn=params.get("turn"),
             )
 
     async def stream(self, params: Any, conn: Any) -> dict[str, Any]:
@@ -343,7 +362,7 @@ class ModelGateway:
                         conn_loop.call_soon_threadsafe(queue.put_nowait, {"__error__": "transient upstream failure"})
                         return
                     continue
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     conn_loop.call_soon_threadsafe(queue.put_nowait, {"__error__": str(e)[:200]})
                     return
 
@@ -369,13 +388,17 @@ class ModelGateway:
                 if done:
                     status = "ok"
                     break
-            latency = int((time.monotonic() - start) * 1000)
             await conn.notify("model.chunk", {"stream_id": stream_id, "done": True, "usage": usage})
             return {"stream_id": stream_id, "content": text, "usage": usage, "route": route["name"], "model": model}
         finally:
             self._record(
-                role=params["role"], route=route, model=model, messages=messages,
-                status=status, tokens=usage if usage["completion"] else None,
+                role=params["role"],
+                route=route,
+                model=model,
+                messages=messages,
+                status=status,
+                tokens=usage if usage["completion"] else None,
                 latency_ms=int((time.monotonic() - start) * 1000),
-                conv=params.get("conv"), turn=params.get("turn"),
+                conv=params.get("conv"),
+                turn=params.get("turn"),
             )

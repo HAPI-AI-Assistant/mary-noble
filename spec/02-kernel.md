@@ -102,7 +102,15 @@ Profiles are generated at kernel start (or on policy change) from templates in t
 ;; constrains WHAT may execute; this only permits the act of spawning.
 (allow process-fork)
 
-;; network: loopback only (cloud access is via kernel gateway over UDS);
+;; network: "localhost" only. MEASURED 2026-12-07 (macOS 27, Adam's Mac): SBPL accepts only
+;; "*" or "localhost" as hosts — literal IPs are rejected — and "localhost" matches ALL local
+;; interface addresses (loopback + LAN), verified empirically. Strict loopback-only is not
+;; expressible in SBPL. Accepted residual: core can reach LAN hosts, not the internet.
+;; [DECIDED 2026-12-08 by Adam: cloud egress moves OUT of the kernel core into a
+;; network-enabled gateway worker (binary network, Q23). Core never touches the internet.
+;; KER-070/071/072 semantics unchanged — the gateway remains the single choke point and
+;; audit writer; only its dispatch mechanism changes: kernel spawns a sandboxed worker
+;; carrying the request, worker does the TLS call, response returns over the worker pipe.]
 ;; everything else stays denied by (deny default)
 (allow network-outbound (remote ip "localhost:*"))
 ```
