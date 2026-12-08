@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/model_call_record.json",
+  "title": "ModelCallRecord",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "ts",
+    "role",
+    "route",
+    "model",
+    "local",
+    "max_sensitivity",
+    "item_refs",
+    "prompt_hash",
+    "status"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^mc_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "ts": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "role": {
+      "$ref": "common.json#/$defs/Role"
+    },
+    "route": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "model": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "vendor": {
+      "type": "string",
+      "maxLength": 60
+    },
+    "local": {
+      "type": "boolean"
+    },
+    "max_sensitivity": {
+      "enum": [
+        "personal",
+        "public"
+      ]
+    },
+    "source_kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "item_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 80
+      }
+    },
+    "prompt_hash": {
+      "$ref": "common.json#/$defs/Sha256"
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prompt": {
+          "type": "integer"
+        },
+        "completion": {
+          "type": "integer"
+        }
+      }
+    },
+    "cost_usd": {
+      "type": "number",
+      "minimum": 0
+    },
+    "latency_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "conv": {
+      "type": "string"
+    },
+    "turn": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "error",
+        "blocked_sensitivity",
+        "blocked_budget",
+        "fallback"
+      ]
+    },
+    "fallback_from": {
+      "type": "string",
+      "maxLength": 40
+    }
+  }
+}

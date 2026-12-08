@@ -29,3 +29,18 @@ The existing codebase at [`AI/Assistant/Face`](../Face/) is the **previous worki
 ---
 
 *Generated from `Engine/ProjectTemplate`. Conformance is free; divergence is visible.*
+
+## Development
+
+Python 3.12 (kernel/core). From the repo root:
+
+```sh
+python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+.venv/bin/python tools/check_spec.py        # spec/01 §16 self-check
+.venv/bin/python tools/gen_schemas.py       # regenerate schemas/models/migrations from spec/01
+.venv/bin/python tools/gen_schemas.py --check
+.venv/bin/pytest
+```
+
+`kernel/face_schemas/{json,models}`, `core/schemas/` and `migrations/` are generated from `spec/01-data-model.md`; never edit them by hand.

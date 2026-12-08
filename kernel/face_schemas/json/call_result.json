@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/call_result.json",
+  "title": "CallResult",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "action_id"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "pending_approval",
+        "denied",
+        "error",
+        "dry_run",
+        "cancelled"
+      ]
+    },
+    "action_id": {
+      "type": "string",
+      "pattern": "^act_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "approval_id": {
+      "type": "string",
+      "pattern": "^apr_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "output": {
+      "type": "object"
+    },
+    "output_labels": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "trust": {
+          "$ref": "common.json#/$defs/Trust"
+        },
+        "sensitivity": {
+          "$ref": "common.json#/$defs/Sensitivity"
+        }
+      }
+    },
+    "receipt": {
+      "$ref": "receipt.json"
+    },
+    "error": {
+      "$ref": "common.json#/$defs/ErrorObject"
+    },
+    "dry_run_summary": {
+      "type": "string",
+      "maxLength": 1000
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "pending_approval"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "approval_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "error"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "denied"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "error"
+        ]
+      }
+    }
+  ]
+}

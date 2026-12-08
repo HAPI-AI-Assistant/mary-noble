@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/receipt.json",
+  "title": "Receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "capability",
+    "version",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^rcpt_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "capability": {
+      "$ref": "common.json#/$defs/CapabilityId"
+    },
+    "version": {
+      "$ref": "common.json#/$defs/Semver"
+    },
+    "data": {
+      "type": "object"
+    },
+    "undo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "available"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "expires_at": {
+          "$ref": "common.json#/$defs/Ts"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        }
+      }
+    }
+  }
+}

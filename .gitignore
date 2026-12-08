@@ -30,3 +30,8 @@ dist/
 
 # Logs
 *.log
+
+# tooling
+.ruff_cache/
+.pytest_cache/
+*.egg-info/

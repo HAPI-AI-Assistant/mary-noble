@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/memory_frontmatter.json",
+  "title": "MemoryFrontmatter",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "kind",
+    "title",
+    "created",
+    "updated",
+    "updated_by",
+    "sensitivity",
+    "provenance",
+    "status",
+    "trait_class"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^mem_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "kind": {
+      "enum": [
+        "fact",
+        "preference",
+        "routine",
+        "person",
+        "project",
+        "place"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "created": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "updated": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "updated_by": {
+      "enum": [
+        "adam",
+        "mary"
+      ]
+    },
+    "sensitivity": {
+      "enum": [
+        "personal",
+        "public"
+      ]
+    },
+    "provenance": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "common.json#/$defs/Provenance"
+      }
+    },
+    "status": {
+      "enum": [
+        "active",
+        "superseded",
+        "rejected"
+      ]
+    },
+    "supersedes": {
+      "type": "string",
+      "pattern": "^mem_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "trait_class": {
+      "enum": [
+        "none",
+        "health",
+        "finance",
+        "relationship",
+        "religion",
+        "politics",
+        "sexuality",
+        "other"
+      ]
+    },
+    "user_confirmed": {
+      "type": "boolean"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 40
+      }
+    },
+    "expires": {
+      "$ref": "common.json#/$defs/Ts"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "trait_class": {
+            "not": {
+              "const": "none"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "user_confirmed"
+        ],
+        "properties": {
+          "user_confirmed": {
+            "const": true
+          }
+        }
+      }
+    }
+  ]
+}

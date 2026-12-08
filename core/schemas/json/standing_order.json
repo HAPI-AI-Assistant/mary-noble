@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/standing_order.json",
+  "title": "StandingOrder",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "created_at",
+    "expires_at",
+    "scope",
+    "rationale",
+    "approval_ref"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^so_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "created_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "expires_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "revoked_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "rationale": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "approval_ref": {
+      "type": "string",
+      "pattern": "^apr_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capabilities",
+        "tier_max"
+      ],
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.*]+$"
+          }
+        },
+        "tier_max": {
+          "enum": [
+            "T1",
+            "T2"
+          ]
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pointer",
+              "op"
+            ],
+            "properties": {
+              "pointer": {
+                "type": "string",
+                "pattern": "^(/[^/]*)+$"
+              },
+              "op": {
+                "enum": [
+                  "eq",
+                  "in",
+                  "absent",
+                  "empty",
+                  "max_len",
+                  "prefix"
+                ]
+              },
+              "value": {}
+            }
+          }
+        },
+        "uses_limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rate_limit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max",
+            "per_s"
+          ],
+          "properties": {
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "per_s": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/turn_output.json",
+  "title": "TurnOutput",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "say",
+    "mood",
+    "thought",
+    "actions",
+    "uncertainty"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "role": {
+      "enum": [
+        "talker",
+        "doer"
+      ]
+    },
+    "say": {
+      "type": "string",
+      "maxLength": 600
+    },
+    "mood": {
+      "$ref": "common.json#/$defs/Mood"
+    },
+    "thought": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "capability",
+          "args",
+          "why"
+        ],
+        "properties": {
+          "capability": {
+            "$ref": "common.json#/$defs/CapabilityId"
+          },
+          "args": {
+            "type": "object"
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "dry_run": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "uncertainty": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/Uncertainty"
+      },
+      "maxItems": 8
+    },
+    "handoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request"
+      ],
+      "properties": {
+        "request": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "expected_duration": {
+          "enum": [
+            "short",
+            "medium",
+            "long"
+          ]
+        },
+        "ack_ref": {
+          "type": "string",
+          "maxLength": 60
+        }
+      }
+    },
+    "status_line": {
+      "type": "string",
+      "maxLength": 120
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "role": {
+            "const": "talker"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "actions": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "role": {
+            "const": "doer"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "handoff"
+          ]
+        }
+      }
+    }
+  ]
+}

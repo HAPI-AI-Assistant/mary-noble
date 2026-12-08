@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/approval_decision.json",
+  "title": "ApprovalDecision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "approval_id",
+    "nonce",
+    "payload_hash",
+    "decision",
+    "channel",
+    "decided_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "approval_id": {
+      "type": "string",
+      "pattern": "^apr_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "payload_hash": {
+      "$ref": "common.json#/$defs/Sha256"
+    },
+    "decision": {
+      "enum": [
+        "approve",
+        "reject",
+        "changes_requested"
+      ]
+    },
+    "channel": {
+      "$ref": "common.json#/$defs/Channel"
+    },
+    "decided_by": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "decided_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "changes": {
+      "type": "string",
+      "maxLength": 2000
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "changes_requested"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "changes"
+        ]
+      }
+    }
+  ]
+}

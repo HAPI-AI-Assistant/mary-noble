@@ -1,0 +1,373 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://face.local/schema/workshop_proposal.json",
+  "title": "WorkshopProposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "created_at",
+    "kind",
+    "origin",
+    "intent",
+    "zone",
+    "stage"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^wsp_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "created_at": {
+      "$ref": "common.json#/$defs/Ts"
+    },
+    "kind": {
+      "enum": [
+        "capability",
+        "core_edit"
+      ]
+    },
+    "origin": {
+      "enum": [
+        "user_intent",
+        "suggestion"
+      ]
+    },
+    "suggestion_id": {
+      "type": "string",
+      "pattern": "^sug_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "intent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "zone": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "stage": {
+      "enum": [
+        "intent",
+        "spec_tests",
+        "build",
+        "verify",
+        "review",
+        "awaiting_human",
+        "activate",
+        "probation",
+        "rolled_back",
+        "rejected",
+        "abandoned",
+        "done"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "worktree": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "branch": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "base_tag": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "spec_ref": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "diff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "added",
+        "removed",
+        "hash"
+      ],
+      "properties": {
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "$ref": "common.json#/$defs/Sha256"
+        },
+        "protected_paths_touched": {
+          "type": "boolean"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tests_passed": {
+          "type": "boolean"
+        },
+        "evals_no_regression": {
+          "type": "boolean"
+        },
+        "lint_ok": {
+          "type": "boolean"
+        },
+        "types_ok": {
+          "type": "boolean"
+        },
+        "dry_run_ok": {
+          "type": "boolean"
+        },
+        "manifest_check": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ok"
+          ],
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "mismatches": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "challenger_model",
+        "challenger_vendor",
+        "findings"
+      ],
+      "properties": {
+        "challenger_model": {
+          "type": "string"
+        },
+        "challenger_vendor": {
+          "type": "string"
+        },
+        "builder_vendor": {
+          "type": "string"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "severity",
+              "text"
+            ],
+            "properties": {
+              "severity": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            }
+          }
+        },
+        "raw_ref": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "lane": {
+      "enum": [
+        "approve_first",
+        "auto_merge"
+      ]
+    },
+    "change_kind": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "path_prefix",
+        "change_class"
+      ],
+      "properties": {
+        "zone": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "path_prefix": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "change_class": {
+          "enum": [
+            "prompt_tweak",
+            "bugfix",
+            "schema_compat",
+            "ui_text",
+            "refactor",
+            "new_feature"
+          ]
+        }
+      }
+    },
+    "auto_merge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eligible",
+        "reasons"
+      ],
+      "properties": {
+        "eligible": {
+          "type": "boolean"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "prior_approvals": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changed_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "new_permissions": {
+          "type": "boolean"
+        },
+        "new_hosts": {
+          "type": "boolean"
+        },
+        "new_dependencies": {
+          "type": "boolean"
+        },
+        "high_findings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "merges_today": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "approval_id": {
+      "type": "string",
+      "pattern": "^apr_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "tag_before": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "tag_after": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "probation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uses_remaining"
+      ],
+      "properties": {
+        "uses_remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "graduated_at": {
+          "$ref": "common.json#/$defs/Ts"
+        }
+      }
+    },
+    "abandon_reason": {
+      "type": "string",
+      "maxLength": 500
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "lane": {
+            "const": "auto_merge"
+          }
+        },
+        "required": [
+          "lane"
+        ]
+      },
+      "then": {
+        "required": [
+          "auto_merge",
+          "change_kind"
+        ],
+        "properties": {
+          "auto_merge": {
+            "properties": {
+              "eligible": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "origin": {
+            "const": "suggestion"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "suggestion_id"
+        ]
+      }
+    }
+  ]
+}
