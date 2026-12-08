@@ -10,10 +10,9 @@ permissions:
 
 jobs:
   test:
-    # macOS arm64 jobs are currently starvation-prone (runner never acquires, cancelled
-    # after ~15 min with zero steps; actions/runner-images#15291). Use Intel as the CI smoke
-    # image; Adam's arm64 Mac remains the target-architecture verification surface.
-    runs-on: macos-26-intel
+    # xcode-27 is the label that reliably acquires on this repo (measured: run 48111690422
+    # completed green); Intel/starvation experiments cost more time than they save.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       # setup-python ships python-build-standalone, which compiles sqlite3 WITHOUT
