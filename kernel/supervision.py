@@ -71,6 +71,9 @@ class CoreSupervisor:
             "TMPDIR": str(self.kernel.paths.face_data / "tmp") + "/",
             "FACE_CORE_FD": str(fd),
         }
+        # test/ops knob pass-through: hermetic brain-off for restart-mechanics tests and CI runners without ollama
+        if os.environ.get("FACE_BRAIN_OFF"):
+            env["FACE_BRAIN_OFF"] = os.environ["FACE_BRAIN_OFF"]
         (self.kernel.paths.face_data / "tmp").mkdir(parents=True, exist_ok=True)
         exe = sandbox.interpreter_paths(self.python_exe)[0][0]
         try:

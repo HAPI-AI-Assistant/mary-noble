@@ -10,6 +10,8 @@ from typing import Any
 
 from core.bus import BusError, BusServer
 from core.kernel_link import KernelLink
+from core.roles.doer import DoerRunner, DoerTask
+from core.roles.talker import Talker
 from core.schemas import new_id, now_ts, validate
 from core.voice_link import VoiceLink
 from voice.acklib import AckSelector
@@ -25,6 +27,7 @@ class Core:
         kernel_link: KernelLink | None = None,
         dev_open_bus: bool = False,
         voice_enabled: bool = True,
+        brain_enabled: bool = True,
         bus_port: int = 8000,
     ):
         self.face_data = face_data
@@ -49,6 +52,8 @@ class Core:
         )
         self.voice = VoiceLink(face_data=face_data)
         self.voice_enabled = voice_enabled
+        self.talker = Talker(kernel_link) if (kernel_link is not None and brain_enabled) else None
+        self.doer = DoerRunner(self.bus_emitter())
 
     def _hello(self) -> dict[str, Any]:
         return {
@@ -60,6 +65,35 @@ class Core:
             "local_model": {"id": "not-selected", "version": "0", "quant": "none", "ram_mb": 0},
             "budgets": {"tokens": 0, "latency_ms": 0},
         }
+
+    def bus_emitter(self):
+        async def emit(topic, data, **meta):
+            await self.bus.emit(topic, data, **meta)
+            if topic == "task.completed":
+                await self._task_callback(data, meta)
+
+        return emit
+
+    async def _task_callback(self, data: dict[str, Any], meta: dict[str, Any]) -> None:
+        """VOI-T05: long task finished ⇒ callback arrives once, spoken in persona."""
+        if self.talker is None:
+            return
+        conv = meta.get("conv") or self.conv_id
+        turn = new_id("turn")
+        cb_meta = {"conv": conv, "turn": turn, "trust": "own_memory", "sens": "personal"}
+        try:
+            task = self.doer.tasks.get(data["task_id"])
+            output = await self.talker.relay_result(
+                task.request if task else data.get("request", "the task"),
+                data.get("result", ""),
+                conv=conv,
+                turn=turn,
+            )
+        except Exception:
+            output = None
+        text = output["say"] if output else f"Done: {str(data.get('result', ''))[:200]}"
+        await self.bus.emit("proactive.speak", {"text": text, "kind": "callback"}, **cb_meta)
+        await self._speak(text, cb_meta)
 
     async def start(self) -> None:
         if self.link is not None:
@@ -156,6 +190,17 @@ class Core:
             self._turn_tasks.add(task)
             task.add_done_callback(self._turn_tasks.discard)
             return
+        if name == "user.cancel":
+            cancelled = await self.doer.cancel_conv_tasks(self.conv_id)
+            if not cancelled:
+                await self.bus.emit(
+                    "turn.say",
+                    {"text": "Nothing is running right now."},
+                    conv=self.conv_id,
+                    trust="own_memory",
+                    sens="personal",
+                )
+            return
         if name in {"ui.hud.outcome", "suggestion.accepted", "suggestion.dismissed"}:
             return  # accepted for forward-compatible shell clients; semantics arrive with their owners
         raise BusError("core.unimplemented_command", f"{name} is declared but not implemented in P0.7", retryable=False)
@@ -190,35 +235,63 @@ class Core:
             meta = {"conv": conv, "turn": turn_id, "cause": cause, "trust": "own_memory", "sens": "personal"}
             await self.bus.emit("turn.started", {"input": "user.text"}, **meta)
             await self.bus.emit("status.state", {"state": "thinking"}, conv=conv, turn=turn_id, cause=cause)
-            if text.lower() in {"hi", "hello", "hey", "szia", "helló"}:
-                say = "Hello, Adam."
+            if self.talker is not None:
+                try:
+                    output = await self.talker.respond(text, conv=conv, turn=turn_id)
+                except Exception as e:
+                    # gateway down/unreachable: honest degradation, never a silent hang
+                    output = self._fallback_output(f"model gateway unreachable: {type(e).__name__}", text)
             else:
-                say = "I heard you. The deterministic P0.7 responder is running; model reasoning is not wired yet."
-            output = {
-                "schema_version": 1,
-                "role": "talker",
-                "actions": [],
-                "say": say,
-                "mood": "neutral",
-                "thought": "Trivial Talker path; no model call, no memory write, no capability execution.",
-                "uncertainty": [
-                    {
-                        "what": "Full conversational intelligence is outside the P0.7 skeleton.",
-                        "kind": "scope",
-                        "owner": "mary",
-                        "resolution_hint": "P0.9 wires the real Talker and model gateway path.",
-                    }
-                ],
-            }
-            validate("turn_output", output)
+                output = self._fallback_output("no kernel link; deterministic responder", text)
             await self.bus.emit("turn.thought", {"text": output["thought"]}, **meta)
             await self.bus.emit("turn.say", {"text": output["say"]}, **meta)
             await self._speak(output["say"], meta)
             await self.bus.emit("turn.mood", {"mood": output["mood"]}, **meta)
-            for uncertainty in output["uncertainty"]:
+            for uncertainty in output.get("uncertainty", []):
                 await self.bus.emit("turn.uncertainty", uncertainty, **meta)
-            await self.bus.emit("turn.completed", {"status": "ok", "responder": "deterministic-p0.7"}, **meta)
+            handoff = output.get("handoff")
+            if handoff:
+                task = DoerTask(id=new_id("task"), request=handoff["request"], conv=conv, turn=turn_id)
+                await self.doer.start(task, self._doer_worker)
+            await self.bus.emit(
+                "turn.completed",
+                {"status": "ok", "responder": "talker" if self.talker else "deterministic-fallback"},
+                **meta,
+            )
             await self.bus.emit("status.state", {"state": "idle"}, conv=conv, turn=turn_id, cause=cause)
+
+    @staticmethod
+    def _fallback_output(reason: str, user_text: str = "") -> dict[str, Any]:
+        greeting = user_text.lower() in {"hi", "hello", "hey", "szia", "helló"}
+        output = {
+            "schema_version": 1,
+            "role": "talker",
+            "actions": [],
+            "say": "Hello, Adam." if greeting else "I heard you, but my model path is not available right now.",
+            "mood": "neutral",
+            "thought": f"Fallback responder: {reason[:120]}",
+            "uncertainty": [
+                {
+                    "what": "Model reasoning was unavailable for this turn.",
+                    "kind": "other",
+                    "owner": "mary",
+                    "resolution_hint": "Check kernel gateway health and route configuration.",
+                }
+            ],
+        }
+        validate("turn_output", output)
+        return output
+
+    async def _doer_worker(self, task: DoerTask) -> str:
+        """P0.9 honest stub: capability execution lands in P0.11.
+
+        The machinery (async lifecycle, nudge, cancel, callback) is real; the work is not.
+        """
+        await asyncio.sleep(0.05)
+        return (
+            "I understood the request but cannot act on the machine yet — "
+            "capabilities arrive in the next step. What I heard: " + task.request[:200]
+        )
 
 
 def link_from_environment() -> KernelLink | None:
@@ -233,6 +306,7 @@ def run_core(*, face_data: Path, bus_port: int = 8000, dev_open_bus: bool = Fals
             kernel_link=link_from_environment(),
             dev_open_bus=dev_open_bus,
             bus_port=bus_port,
+            brain_enabled=os.environ.get("FACE_BRAIN_OFF") != "1",
         )
         await core.start()
         try:
