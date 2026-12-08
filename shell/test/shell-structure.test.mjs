@@ -16,6 +16,7 @@ test("SHL-T01 structural: one window/avatar, compact+expanded modes, position pe
   assert.match(main, /expanded: \{ width: 1180, height: 760 \}/);
   assert.match(main, /state\.save\(\{ window: \{ x, y \} \}\)/);
   assert.match(main, /requestSingleInstanceLock/);
+  assert.match(main, /setOpacity\(0\.6\)/, "legacy compact HUD transparency is preserved");
 });
 
 test("SHL-T01: dev backend fallback spawns kernel, never uvicorn/ollama directly", () => {
@@ -51,4 +52,13 @@ test("SHL-T03: approval decision authority crosses KUI only in main-process brid
   assert.match(kui, /approval\.respond/);
   assert.match(kui, /channel: "hud"/);
   assert.doesNotMatch(app, /kernel-ui\.sock|approval\.respond/, "renderer never touches KUI directly");
+});
+
+test("typed-chat slice does not request or implicitly grant mic/camera permissions", () => {
+  const main = read("main.js");
+  const html = read("renderer/index.html");
+  assert.doesNotMatch(main, /askForMediaAccess/, "no proactive TCC prompt in typed-chat scope");
+  assert.match(main, /setPermissionRequestHandler\(\(_wc, _permission, cb\) => cb\(false\)\)/);
+  assert.match(main, /setPermissionCheckHandler\(\(\) => false\)/);
+  assert.match(html, /id="mic"[^>]*disabled/, "mic control remains visibly disabled");
 });

@@ -2,7 +2,7 @@ if (process.env.ELECTRON_RUN_AS_NODE) {
   throw new Error("ELECTRON_RUN_AS_NODE is set; launch through `npm start` (the script unsets it).");
 }
 
-const { app, BrowserWindow, Tray, Menu, screen, nativeImage, ipcMain, session, systemPreferences, globalShortcut } = require("electron");
+const { app, BrowserWindow, Tray, Menu, screen, nativeImage, ipcMain, session, globalShortcut } = require("electron");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -191,7 +191,7 @@ function createWindow() {
   });
 
   assertSpaceFlags();
-  win.setOpacity(0.88);
+  win.setOpacity(0.6);
   setInterval(assertSpaceFlags, 5000).unref();
 
   win.on("moved", () => {
@@ -239,7 +239,7 @@ function setMode(next) {
   } else {
     win.setBounds(compactBounds);
     win.setResizable(false);
-    win.setOpacity(0.88);
+    win.setOpacity(0.6);
   }
   mode = next;
   win.webContents.send("shell:mode", mode);
@@ -506,13 +506,10 @@ app.on("second-instance", () => {
 
 app.whenReady().then(async () => {
   if (!gotLock) return;
-  // Mic/camera are allowed only after macOS TCC agrees; typed chat does not depend on either.
-  const mediaPerms = new Set(["media", "audio-capture", "video-capture", "mediaKeySystem"]);
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(mediaPerms.has(permission)));
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) => mediaPerms.has(permission));
-  for (const kind of ["microphone", "camera"]) {
-    systemPreferences.askForMediaAccess(kind).then((ok) => console.log(`[media] ${kind}: ${ok}`));
-  }
+  // P0.10 is typed-chat only: mic capture is deliberately disabled in the renderer,
+  // so the shell must not prompt for or implicitly grant media permissions.
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
 
   createTray();
   busHealthy = await ensureBackend();

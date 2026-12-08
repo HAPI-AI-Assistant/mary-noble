@@ -136,7 +136,8 @@ class Talker:
                     "resolution_hint": "Check model gateway route health; see audit model_call rows.",
                 }
             ],
-            "handoff": None,
+            # Internal core-only marker: not part of the wire TurnOutput schema.
+            "_honest_fallback": True,
         }
 
     async def relay_result(self, task_request: str, result_text: str, *, conv: str, turn: str) -> dict[str, Any]:

@@ -44,6 +44,7 @@ class Core:
         self._turn_lock = asyncio.Lock()
         self._health_task: asyncio.Task[None] | None = None
         self._turn_tasks: set[asyncio.Task[None]] = set()
+        self._audio_generation = 0
         self.ack_selector = AckSelector()
         self.kernel_hello: dict[str, Any] = {}
         self.bus = BusServer(
@@ -159,6 +160,14 @@ class Core:
             validate("hello", self.bus.hello)
             self._health_task = asyncio.create_task(self._health_loop(), name="core-health")
         await self.bus.start()
+        # P0.10 truth-in-UI: policy may target ptt/wake, but this typed-chat shell has no
+        # renderer mic capture yet, so the runtime mic state is honestly off until capture ships.
+        await self.bus.emit(
+            "voice.mic",
+            {"state": "off", "reason": "typed-chat shell has no mic capture yet"},
+            trust="own_memory",
+            sens="public",
+        )
         if self.voice_enabled:
             try:
                 await self.voice.start()
@@ -272,6 +281,19 @@ class Core:
             self._turn_tasks.add(task)
             task.add_done_callback(self._turn_tasks.discard)
             return
+        if name == "user.barge_in":
+            # VOI-020/023: shell playback stops locally; core must also invalidate any
+            # not-yet-sent chunks for the interrupted generation so stale audio cannot follow.
+            self._audio_generation += 1
+            await self.bus.emit(
+                "user.barge_in",
+                {"reason": "user input"},
+                conv=self.conv_id,
+                cause=cmd["id"],
+                trust="user",
+                sens="public",
+            )
+            return
         if name == "user.cancel":
             cancelled = await self.doer.cancel_conv_tasks(self.conv_id)
             if not cancelled:
@@ -291,13 +313,17 @@ class Core:
         """Synthesize and stream TTS when voice is up; silently skip in text-only degraded mode."""
         if not self.voice.available:
             return
+        generation = self._audio_generation
         try:
             sentences = await self.voice.synthesize(text)
         except Exception as e:
             self.voice.degraded_reason = str(e)[:300]
             await self._emit_health()
             return
+        sent = 0
         for i, sentence in enumerate(sentences):
+            if generation != self._audio_generation:
+                break
             await self.bus.emit(
                 "voice.tts.audio",
                 {
@@ -309,7 +335,9 @@ class Core:
                 },
                 **meta,
             )
-        await self.bus.emit("voice.tts.done", {"sentences": len(sentences)}, **meta)
+            sent += 1
+        if sent == len(sentences):
+            await self.bus.emit("voice.tts.done", {"sentences": len(sentences)}, **meta)
 
     async def _respond(self, text: str, cause: str) -> None:
         async with self._turn_lock:
@@ -318,14 +346,18 @@ class Core:
             meta = {"conv": conv, "turn": turn_id, "cause": cause, "trust": "own_memory", "sens": "personal"}
             await self.bus.emit("turn.started", {"input": "user.text"}, **meta)
             await self.bus.emit("status.state", {"state": "thinking"}, conv=conv, turn=turn_id, cause=cause)
+            used_fallback = False
             if self.talker is not None:
                 try:
                     output = await self.talker.respond(text, conv=conv, turn=turn_id)
+                    used_fallback = bool(output.pop("_honest_fallback", False))
                 except Exception as e:
                     # gateway down/unreachable: honest degradation, never a silent hang
                     output = self._fallback_output(f"model gateway unreachable: {type(e).__name__}", text)
+                    used_fallback = True
             else:
                 output = self._fallback_output("no kernel link; deterministic responder", text)
+                used_fallback = True
             await self.bus.emit("turn.thought", {"text": output["thought"]}, **meta)
             await self.bus.emit("turn.say", {"text": output["say"]}, **meta)
             await self._speak(output["say"], meta)
@@ -338,7 +370,11 @@ class Core:
                 await self.doer.start(task, self._doer_worker)
             await self.bus.emit(
                 "turn.completed",
-                {"status": "ok", "responder": "talker" if self.talker else "deterministic-fallback"},
+                {
+                    "status": "degraded" if used_fallback else "ok",
+                    "responder": "deterministic-fallback" if used_fallback else "talker",
+                    "fallback": used_fallback,
+                },
                 **meta,
             )
             await self.bus.emit("status.state", {"state": "idle"}, conv=conv, turn=turn_id, cause=cause)

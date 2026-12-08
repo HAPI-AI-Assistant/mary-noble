@@ -161,6 +161,10 @@ def test_brn_t04_malformed_output_twice_fallback_line(tmp_path):
                 say = next(m for m in msgs if m.get("topic") == "turn.say")
                 assert "glitched" in say["data"]["text"]
                 assert "turn.failed" not in topics(msgs)  # no crash — honest fallback (BRN-T04)
+                completed = next(m for m in msgs if m.get("topic") == "turn.completed")
+                assert completed["data"]["responder"] == "deterministic-fallback"
+                assert completed["data"]["fallback"] is True
+                assert completed["data"]["status"] == "degraded"
                 assert len(link.calls) == 2  # exactly one corrective retry
         finally:
             await core.stop()

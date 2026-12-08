@@ -150,3 +150,26 @@ def test_kernel_sense_indicator_relays_to_bus(tmp_path):
                 await core.stop()
 
     asyncio.run(body())
+
+
+def test_initial_mic_state_is_honestly_off_until_shell_capture_exists(tmp_path):
+    async def body():
+        async with booted() as b:
+            core = await make_attached_core(b, tmp_path)
+            try:
+                async with await connect_bus(core) as ws:
+                    cmd = {
+                        "v": 1,
+                        "kind": "command",
+                        "id": new_id("cmd"),
+                        "name": "sync",
+                        "data": {"since_seq": 0},
+                    }
+                    await ws.send(json.dumps(cmd))
+                    mic = await next_topic(ws, "voice.mic")
+                    assert mic["data"]["state"] == "off"
+                    assert "no mic capture" in mic["data"]["reason"]
+            finally:
+                await core.stop()
+
+    asyncio.run(body())

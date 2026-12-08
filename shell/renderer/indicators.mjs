@@ -22,7 +22,6 @@ export function reduceIndicatorState(state, event) {
       next.brain = route.brain || next.brain;
       const routedModel = route.brain === "cloud" ? route.cloud_model : route.local_model;
       next.model = routedModel && routedModel !== "none" ? routedModel : next.model;
-      if (data.voice?.mic) next.mic = data.voice.mic;
       if (typeof data.safe_mode === "boolean") next.safeMode = data.safe_mode;
       return next;
     }

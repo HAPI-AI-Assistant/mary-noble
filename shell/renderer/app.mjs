@@ -229,6 +229,9 @@ function handleBusEvent(event) {
       addThought(`uncertain: ${event.data?.what || "unspecified"}`, "uncertainty");
       break;
     case "turn.completed":
+      if (event.data?.fallback || event.data?.responder === "deterministic-fallback") {
+        addThought("honest fallback: model path did not produce this answer", "degraded");
+      }
       setState("idle");
       break;
     case "turn.failed":

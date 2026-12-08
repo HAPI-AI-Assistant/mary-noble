@@ -42,5 +42,13 @@ test("SHL-T04: system.hello carries spec-shaped route and voice facts", () => {
   });
   assert.equal(s.brain, "local");
   assert.equal(s.model, "llama3.2:3b");
-  assert.equal(s.mic, "ptt");
+  assert.equal(s.mic, "off", "hello carries policy target, not runtime capture state");
+});
+
+test("SHL-T04: runtime mic event is the source of truth for mic state", () => {
+  let s = initialIndicatorState();
+  s = reduceIndicatorState(s, { topic: "voice.mic", data: { state: "off", reason: "typed-chat shell has no mic capture yet" } });
+  assert.equal(s.mic, "off");
+  s = reduceIndicatorState(s, { topic: "voice.mic", data: { state: "listening" } });
+  assert.equal(s.mic, "listening");
 });
