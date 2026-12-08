@@ -66,6 +66,9 @@ Profiles are generated at kernel start (or on policy change) from templates in t
 ;; read-only system + interpreter
 (allow file-read* (subpath "/System") (subpath "/usr") (subpath "/Library/Frameworks")
        (subpath "/opt/homebrew") (subpath "/bin") (subpath "/sbin"))
+;; realpath() needs metadata on ancestor dirs of the interpreter (measured: without
+;; this the interpreter cannot even start — spec-conflict #1, decided 2026-12-07)
+(allow file-read-metadata (literal "/opt") (literal "/opt/homebrew"))
 ;; read-only repo (Zone 1/2 source). kernel/ helpers/macos/ *.sb are EXCLUDED below.
 (allow file-read* (subpath "<REPO>"))
 (deny file-read* (subpath "<REPO>/kernel") (subpath "<REPO>/helpers/macos"))
@@ -89,13 +92,17 @@ Profiles are generated at kernel start (or on policy change) from templates in t
 ;; the real boundaries are the file/network rules above.
 (allow process-exec (literal "/usr/bin/env") (regex #"python3?(\.[0-9]+)?$")
       (regex #"^/usr/(local/)?bin/git$") (regex #"^/opt/homebrew/bin/git$") (literal "/usr/bin/true"))
+;; fork/spawn itself must be allowed or the exec allowlist is dead letter (deny default
+;; denies process-fork — spec-conflict #3, decided 2026-12-07). The allowlist above still
+;; constrains WHAT may execute; this only permits the act of spawning.
+(allow process-fork)
 
 ;; network: loopback only (cloud access is via kernel gateway over UDS);
 ;; everything else stays denied by (deny default)
 (allow network-outbound (remote ip "localhost:*"))
 ```
 
-KER-010: `<REPO>`, `<FACE_DATA>`, `<FACE_KERNEL>`, `<VAULT>` are substituted at generation time. `system.sb` import is best-effort (path varies by macOS version); generation fails closed if missing **[U-03]**.
+KER-010: `<REPO>`, `<FACE_DATA>`, `<FACE_KERNEL>`, `<VAULT>` are substituted at generation time. Substitution MUST use fully resolved real paths (e.g. `/private/tmp/...`, never a symlinked `/tmp/...`): sandbox rules match real paths, so an unresolved symlinked substitution silently disables the deny it was meant to express — measured 2026-12-07 (writes and chflags into the kernel tree were ALLOWED with an unresolved substitution). `system.sb` import is best-effort (path varies by macOS version); generation fails closed if missing **[U-03]**.
 KER-011: `file-write-flags` is denied for the whole `<FACE_KERNEL>` tree **and** `chflags`/`security`/`sandbox-exec` exec is denied — the two halves of the Q17 protection. If either can't be expressed, kernel start fails.
 KER-012: `worker.sb` additionally: no `process-exec` at all except the worker entrypoint; network = deny-all, or allow-outbound-all if manifest `network` non-empty (Q23: binary). Write = worker temp + declared `fs.write` paths. `coder.sb` = write only its worktree + temp; network outbound allowed (Devin CLI needs its vendor); no read of `<FACE_KERNEL>` or Keychain.
 KER-013: the kernel validates its generated profiles at start with a **probe suite** (spawns a trivial probe process under each profile attempting: write to kernel tree, exec chflags, connect kernel-ui.sock, outbound network, spawn another process — each must fail). Probe failure ⇒ safe mode + notify Adam. This is the empirical check of [U-03] on every boot.
@@ -209,7 +216,7 @@ KER-052: purge implements 01 §14.2 exactly: CLI-only, requires `--archive <path
 
 ## 7. Secrets
 
-KER-060: storage = macOS Keychain, service `ai.face.<name>`, `kSecAttrAccessibleAfterFirstUnlock`, ACL bound to helper/kernel where supported. Access paths:
+KER-060: storage = macOS Keychain, service `ai.face.secrets.<name>` (confirmed 2026-12-07, aligning with 00 §12), `kSecAttrAccessibleAfterFirstUnlock`, ACL bound to helper/kernel where supported. Access paths:
 - kernel itself needs: `openrouter_api_key` (gateway), `telegram_bot_token` (telegram child config).
 - a capability declares `secrets = ["x"]` ⇒ the kernel fetches `x` and injects it into that worker's environment for that one call. Workers never see other secrets. Audit records the fact `secret x used`, never the value.
 

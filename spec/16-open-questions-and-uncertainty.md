@@ -67,6 +67,18 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 | E5 | `senses.s2_purposes` policy key (array, default `[]`; widening = T3) and `music` domain | purpose-scoped S2 lease (05 SEN-013, 17 §3.1) | 01 §8 |
 | E6 | `[dj]` section in `face.toml` schema; new bus events `dj.*` | 17 §8, §4 | 00 §7, 01 |
 
+### Spec-conflict decisions from the P0 build (decided 2026-12-07, authority: Adam delegated small mechanical decisions)
+
+| # | Conflict (found by cloud agent measurement) | Decision |
+|---|---|---|
+| SC1 | verbatim `core.sb` cannot start Homebrew Python (missing `file-read-metadata` on `/opt`); unresolved symlinked substitutions silently disable kernel-tree deny | add the metadata rule; substitution must use resolved real paths — spec 02 amended |
+| SC2 | T1 `auto` tier had no truthful ActionRecord approval mode | new mode `auto_policy` added — spec 01 amended |
+| SC3 | `deny default` blocks `process-fork`, making the exec allowlist dead letter | `(allow process-fork)` added — spec 02 amended |
+| SC4 | no role value for human-initiated calls | `user` added to Role enum — spec 01 amended |
+| SC9 | keychain service name inconsistent (`ai.face.` vs `ai.face.secrets.`) | `ai.face.secrets.<name>` — spec 02 amended |
+| SC5-8, 11-13 | P0.3/P0.5 implementation assumptions (undo supersedes, restart re-present, idle ≥ 60 s, etc.) | accepted as implemented; reviewed when PRs merge |
+| SC10 | `kSecAttrAccessibleAfterFirstUnlock` needs data-protection keychain + provisioning | deferred — tied to U12 signing-identity decision, still Adam's |
+
 ## 3.1 Accepted-risk ledger (decisions that consciously weakened a default)
 
 These are **client decisions**, honored as made. They are listed here so a future reader — including Adam — sees the trade-off explicitly rather than discovering it. No re-asking; this is a record.

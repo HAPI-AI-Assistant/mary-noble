@@ -59,7 +59,7 @@ Rule of thumb: **sensitivity answers "where may this go?"; trust answers "may th
     "Tier": { "enum": ["T0", "T1", "T2", "T3"] },
     "CapTier": { "enum": ["T0", "T1", "T2"] },
     "Mood": { "enum": ["neutral", "happy", "angry", "sad", "fear", "disgust", "love", "sleep"] },
-    "Role": { "enum": ["talker", "doer", "challenger", "coder", "summarizer"] },
+    "Role": { "enum": ["talker", "doer", "challenger", "coder", "summarizer", "user"] },
     "Channel": { "enum": ["approver", "hud", "telegram", "cli", "voice"] },
     "Uncertainty": {
       "type": "object",
@@ -438,7 +438,7 @@ Capability folder files beyond the manifest (SPEC §8.1) are specified in 07: `r
 | DAT-030 | **Taint is labelled by the core (brain-only). (Q29 decided 2026-12-03 — Adam chose this over kernel-enforced tagging.)** The kernel trusts the `trust`/`sensitivity` labels the core puts on each context item. Honest consequence, recorded in 16: this is the cheaper design, but the prompt-injection seatbelt (§7.1 step 7) is exactly as strong as the unedited core — a self-edit could mislabel external content. Partial mitigation kept: outputs of capabilities whose manifest declares `output_trust = external` are tagged `external` **by the kernel** at result time regardless of what the core claims (the kernel owns output labelling since it runs the worker). |
 | DAT-031 | An `ActionRecord` is written **before** the worker runs (`status = "started"`) and a second record (`status ∈ ok|error|denied|…`) after; both are chained. A crash mid-call leaves `started` with no completion, surfaced on restart as `interrupted` (ARC-018). |
 | DAT-032 | `args` in an `ActionRecord` are stored as given if sensitivity ≤ personal; secrets never reach `args` (they are resolved inside the worker). A capability MAY mark argument paths as `redact` in its input schema (`x-redact: true`); those are stored as `"[redacted:<sha256-prefix>]"`. |
-| DAT-033 | `approval.mode ∈ { auto_t0, standing_order, human, none_denied }`; `human` always includes `approval_id`; `standing_order` always includes `so_` id; a record violating this fails validation. |
+| DAT-033 | `approval.mode ∈ { auto_t0, auto_policy, standing_order, human, none_denied }`; `human` always includes `approval_id`; `standing_order` always includes `so_` id; `auto_policy` records a T1-auto decision made directly by policy without a standing order (spec-conflict #2, decided 2026-12-07: keeps the T1 `auto` tier meaningful AND auditable); a record violating this fails validation. |
 | DAT-034 | A Receipt is opaque capability data (e.g. EventKit identifier) plus the undo hint. `capability.undo` MUST use only the receipt, not re-derive from args. |
 
 <!-- schema:call_request -->
@@ -570,7 +570,7 @@ Capability folder files beyond the manifest (SPEC §8.1) are specified in 07: `r
     "approval": {
       "type": "object", "additionalProperties": false, "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["auto_t0", "standing_order", "human", "none_denied"] },
+        "mode": { "enum": ["auto_t0", "auto_policy", "standing_order", "human", "none_denied"] },
         "ref": { "type": "string", "maxLength": 80 },
         "by": { "type": "string", "maxLength": 40 },
         "channel": { "$ref": "common.json#/$defs/Channel" }
