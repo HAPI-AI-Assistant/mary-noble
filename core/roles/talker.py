@@ -70,7 +70,8 @@ class Talker:
         last_error: str | None = None
         for attempt in range(2):
             if last_error is not None:
-                messages = messages + [
+                messages = [
+                    *messages,
                     {"role": "assistant", "content": "(invalid output)"},
                     {
                         "role": "user",
