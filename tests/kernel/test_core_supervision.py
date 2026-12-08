@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 import json
 import os
+
+os.environ["FACE_BRAIN_OFF"] = "1"  # hermetic: restart mechanics, not brain latency
 import shutil
 import signal
 import socket
