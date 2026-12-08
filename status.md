@@ -22,7 +22,7 @@ Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next imple
 
 ## Blockers
 
-- No active verification blocker observed locally. PR #7 merged after green CI. P0.7 implementation is on PR #8; CI there has not yet reported at the time of this status write.
+- No active verification blocker. PR #7 and PR #8 merged; main CI green (run 48121900581). P0.7 complete. Next: P0.8 voice service (spec/04).
 
 ## Open questions
 
@@ -33,6 +33,7 @@ Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next imple
 
 ## Recent decisions
 
+- 2026-12-08 — P0.7 MERGED (PR #8, 17:44) and main CI verified green: authenticated bus, deterministic Talker skeleton, K-CORE link, kernel supervision under core.sb, ARC-T05/T06 + SHL-T06 covered by tests, full suite 391 passed/1 skipped/2 xfailed. Known accepted limit: bus ring buffer is per-boot in-memory; durable replay is the P1 timeline DB. Next package: P0.8 voice service. Source: implementation agent.
 - 2026-12-08 — P0.7 implementation checkpoint pushed as PR #8: authenticated loopback bus, deterministic core Talker skeleton, K-CORE link, and kernel supervision under `core.sb`. Local checks: ruff/spec/schema pass; targeted tests 7 passed; pre-template-sync full run 389 passed / 1 skipped / 2 xfailed with the one template-drift failure fixed and targeted-verified. PR #7 merged green before this. Source: implementation agent.
 - 2026-12-08 — Adam delegated git/code mechanics to the implementation agent: branching, pushing, PR repair, and merges may proceed without per-PR git confirmation. Scope limit: security/product/policy choices, TCC/secret custody, voice choice, standing orders, and other human gates remain Adam-owned. Source: chat, 2026-12-08.
 - 2026-12-08 — OpenRouter key provisioned locally in macOS Keychain as `ai.face.secrets.openrouter_api_key` (presence and `sk-or-v1-` prefix verified; value not copied into logs/chat). Xcode 27.2 is installed; local Swift test invocations need `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until `xcode-select` is switched system-wide. Source: local verification.
