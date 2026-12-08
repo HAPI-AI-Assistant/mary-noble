@@ -21,13 +21,15 @@ jobs:
       # python has it. Also matches the real target: brew/uv-adjacent macOS pythons.
       - name: Python (Homebrew — has sqlite load_extension)
         run: |
-          brew install python@3.12
+          if ! brew list --versions python@3.12 >/dev/null 2>&1; then
+            brew install python@3.12 || true  # Intel images pre-create conflicting bin symlinks; the keg is still usable
+          fi
           py_prefix="$(brew --prefix python@3.12)"
-          echo "$py_prefix/libexec/bin" >> "$GITHUB_PATH"
-          echo "$py_prefix/bin" >> "$GITHUB_PATH"
+          test -x "$py_prefix/bin/python3.12"
+          echo "PY312=$py_prefix/bin/python3.12" >> "$GITHUB_ENV"
       - name: Install
         run: |
-          python -m venv .venv
+          "$PY312" -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -e ".[dev]"
       - name: Lint
