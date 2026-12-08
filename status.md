@@ -8,11 +8,11 @@ Last updated: `2026-12-08`
 
 ## Phase
 
-Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next implementation package is P0.7 (bus + core skeleton). Development sessions are moving from the cloud macOS VM to local Devin on Adam's Mac (Q32 decided 2026-12-08).
+Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next implementation package is P0.7 (bus + core skeleton). Development sessions run locally in this repo on Adam's Mac (Q32 decided 2026-12-08).
 
 ## Next step
 
-- [ ] Repair the verification gate first: GitHub CI is red (`pip` hits Homebrew externally-managed Python) and local ruff reports 13 errors. Then start P0.7 from a clean branch.
+- [ ] Finish verification-gate repair: PR #7 fixes the Homebrew/venv CI failure and ruff errors, but its first CI job was cancelled before any step started; rerun started 2026-12-08. Then merge it and start P0.7 from a clean branch.
 - [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, vault location, hotkey — none blocking P0.7. Q32 decided 2026-12-08: implementation sessions run locally in this repo on Adam's Mac.
 
 - [ ] Review `spec/17-dj-mode.md` (new, Draft v0.1) and answer Q35–Q39 (spec/16 §2); notably Q36 (taint treatment of screen descriptor) and Q39 (Spotify AI-ingestion clause). Not blocking Phase 0; DJ is Phase 2 (P2.8, spike first).
@@ -22,7 +22,7 @@ Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next imple
 
 ## Blockers
 
-- GitHub CI on `main` is red; local ruff also fails. Pytest passes locally, but merges should not continue until the verification gate is green.
+- GitHub CI verification is not green yet: PR #7 is open; first run was cancelled before checkout/steps and has been rerun. Local Python verification passes; Swift tests now pass locally when `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` is set.
 
 ## Open questions
 
@@ -32,6 +32,9 @@ Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next imple
   - U7/U8: auto-merge lane and review fatigue unproven.
 
 ## Recent decisions
+
+- 2026-12-08 — Adam delegated git/code mechanics to the implementation agent: branching, pushing, PR repair, and merges may proceed without per-PR git confirmation. Scope limit: security/product/policy choices, TCC/secret custody, voice choice, standing orders, and other human gates remain Adam-owned. Source: chat, 2026-12-08.
+- 2026-12-08 — OpenRouter key provisioned locally in macOS Keychain as `ai.face.secrets.openrouter_api_key` (presence and `sk-or-v1-` prefix verified; value not copied into logs/chat). Xcode 27.2 is installed; local Swift test invocations need `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until `xcode-select` is switched system-wide. Source: local verification.
 
 - 2026-12-08 — Implementation sessions move from the cloud macOS VM to local Devin on Adam's Mac; Q32 decided accordingly. Rationale: real-Mac validation and direct access to local constraints. Owner: Adam.
 
