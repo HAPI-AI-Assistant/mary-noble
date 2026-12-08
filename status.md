@@ -8,12 +8,12 @@ Last updated: `2026-12-08`
 
 ## Phase
 
-Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next implementation package is P0.7 (bus + core skeleton). Development sessions run locally in this repo on Adam's Mac (Q32 decided 2026-12-08).
+Current: **Phase 0 implementation** — P0.1–P0.9 merged on GitHub. P0.10 shell typed-chat vertical slice is implemented on `wp/p0.10` as PR #12. Development sessions run locally in this repo on Adam's Mac (Q32 decided 2026-12-08).
 
 ## Next step
 
-- [ ] Finish verification-gate repair: PR #7 fixes the Homebrew/venv CI failure and ruff errors, but its first CI job was cancelled before any step started; rerun started 2026-12-08. Then merge it and start P0.7 from a clean branch.
-- [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, vault location, hotkey — none blocking P0.7. Q32 decided 2026-12-08: implementation sessions run locally in this repo on Adam's Mac.
+- [ ] Review/merge PR #12 (P0.10 shell typed-chat vertical slice; branch CI green); then start P0.11 capabilities from a clean branch.
+- [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, vault location, hotkey — none blocking P0.11. Q32 decided 2026-12-08: implementation sessions run locally in this repo on Adam's Mac.
 
 - [ ] Review `spec/17-dj-mode.md` (new, Draft v0.1) and answer Q35–Q39 (spec/16 §2); notably Q36 (taint treatment of screen descriptor) and Q39 (Spotify AI-ingestion clause). Not blocking Phase 0; DJ is Phase 2 (P2.8, spike first).
 - [ ] Review `spec/18-discord-moment-share.md` (new, Draft v0.1) and answer Q40–Q44 (spec/16 §2); notably Q40 (Discord as a new egress surface beyond Mac+Telegram) and Q41 (approval tier for screen shares). Not blocking Phase 0; proposed Phase 2.
@@ -22,7 +22,7 @@ Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next imple
 
 ## Blockers
 
-- No active verification blocker. P0.8 voice service implemented and locally validated end-to-end with real models (Kokoro synthesis -> whisper transcription verbatim roundtrip through the wire protocol); PR #9 open, branch CI pending. Next: merge PR #9, then P0.9 Talker/Doer. User-visible next moment: the voice pick (voice id, mic mode, ack style) — now decidable because af_heart is proven working on this Mac.
+- No active implementation blocker. PR #12 branch CI is green; review/merge is the current gate. User-visible next moment: try the first clickable shell locally, then decide whether the P0.10 slice is good enough to merge; live approval-card clicking and real speaker output remain the unproven human-visible edges.
 
 ## Open questions
 
@@ -33,6 +33,7 @@ Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next imple
 
 ## Recent decisions
 
+- 2026-12-08 — P0.10 IMPLEMENTED (PR #12, branch CI green): Electron shell-port first vertical slice — one clickable frameless HUD window, typed chat over authenticated bus -> real sandboxed core Talker -> kernel model-gateway, bus-origin static renderer with CSP/origin checks, reconnect/resync, display-only approval/sense mirrors, KUI-only HUD decisions, T3 summon-only, schema-conform `system.hello` from effective policy. SHL-T01..08 covered by unit/integration/static tests plus real-Mac cold-start smoke; full local suite 423 passed/1 skipped/2 xfailed, shell tests 19/19, Swift approver tests 5/5, npm audit 0. Smoke evidence: typed `hello` produced Mary reply through the real local model path, screenshot `.runtime/shell-e2e.png`. Honest limits: real speaker playback not GUI-verified; no human clicked a live approval card in the smoke; approval mirrors are expanded-console UI, not compact-mode cards; local 3B Hungarian quality remains poor; Electron 42.11.16 is a security-first implementation decision delegated back to the agent by Adam after the popup. Source: implementation agent.
 - 2026-12-08 — MIC MODE (human gate): Adam picked **wake word "Hey Mary" as the target mode**, accepting the bystander/false-accept risks (U10/U13) with eyes open. Practical sequence agreed: launch with push-to-talk (the only voice-input mode that exists pre-spike), upgrade to wake when the Phase-5 engine spike lands with measured false-accept rates. Off remains available as fallback. Reversible config anytime. Source: Adam in chat, 2026-12-08, via the mic-mode decision aid.
 - 2026-12-08 — VOICE PICK (human gate): Adam picked **af_heart** (Kokoro) after listening to 8 local samples (af_heart/af_bella/af_sky/af_nova/af_sarah/af_river/bf_emma/bf_isabella). Matches the current default, so no code change; the decision is now explicit, not inherited. Mic mode and ack-style tuning remain open within the voice gate. Source: Adam in chat, 2026-12-08.
 - 2026-12-08 — P0.7 MERGED (PR #8, 17:44) and main CI verified green: authenticated bus, deterministic Talker skeleton, K-CORE link, kernel supervision under core.sb, ARC-T05/T06 + SHL-T06 covered by tests, full suite 391 passed/1 skipped/2 xfailed. Known accepted limit: bus ring buffer is per-boot in-memory; durable replay is the P1 timeline DB. Next package: P0.8 voice service. Source: implementation agent.
