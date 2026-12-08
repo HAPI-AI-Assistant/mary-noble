@@ -74,7 +74,8 @@
         "doer",
         "challenger",
         "coder",
-        "summarizer"
+        "summarizer",
+        "user"
       ]
     },
     "Channel": {

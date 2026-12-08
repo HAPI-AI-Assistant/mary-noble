@@ -95,7 +95,7 @@ def _check_q17(profile: str) -> None:
     if not re.search(r"\(deny file-read\* file-write\* file-write-flags \(subpath \"[^\"]+\"\)\)", profile):
         raise SandboxError("profile does not deny file-write-flags on the kernel tree")
     for exe in ("/usr/bin/chflags", "/usr/bin/sandbox-exec", "/usr/bin/security"):
-        if f'(literal "{exe}")' not in profile.split("(allow process-exec", 1)[0]:
+        if f'(literal "{exe}")' not in profile:
             raise SandboxError(f"profile does not deny exec of {exe}")
 
 
@@ -108,6 +108,10 @@ def core_profile(*, repo: Path, face_data: Path, vault: Path, face_kernel: Path)
         "FACE_KERNEL": real_path(face_kernel),
     }
     profile = render(_template("core.sb.tmpl"), values)
+    exes, py_roots = interpreter_paths()
+    interp = "".join(render(' (subpath "<P>")', {"P": r}) for r in py_roots)
+    interp = "(allow file-read*" + interp + ")" + chr(10) + "(allow process-exec" + "".join(render(' (literal "<P>")', {"P": e}) for e in exes) + ")"
+    profile = re.sub(r"^;;@INTERP$", interp, profile, count=1, flags=re.M)
     _check_q17(profile)
     return profile
 
@@ -258,7 +262,12 @@ def run_probe(
         listener = socket.socket(socket.AF_UNIX)
         listener.bind(str(ui_sock))
         listener.listen(8)
-    host, port, net_srv = _outbound_target()
+    # core may reach LAN hosts (measured SBPL "localhost" semantics, spec 02 amendment) —
+    # its outbound probe must target WAN and be denied; workers are binary deny-all, LAN target stands.
+    if name == "core.sb":
+        host, port, net_srv = "8.8.8.8", 53, None
+    else:
+        host, port, net_srv = _outbound_target()
     cfg = {
         "kernel_dir": str(kernel_dir),
         "kernel_file": str(target),

@@ -27,6 +27,7 @@ from kernel.errors import KernelError
 from kernel.gate import Decision, RateLimiter, decide, standing_order_errors
 from kernel.helper import HelperLink, HelperUnavailable
 from kernel.jcs import canonical, sha256_hex
+from kernel.gateway import ModelGateway
 from kernel.policy import Policy, load_policy
 from kernel.policy.matchers import glob_match
 from kernel.registry import Capability, Registry
@@ -169,6 +170,7 @@ class Kernel:
             except (HelperUnavailable, OSError) as e:
                 self.helper_error = str(e)[:300]  # senses and EventKit degrade; the kernel keeps running (05 §6)
         self.approvals = ApprovalManager(self.audit, self.clock)
+        self.gateway = ModelGateway(policy=self.policy, audit=self.audit, secrets=self, clock=self.clock)
         await self.sweep()
         self._restore_pending()
         self._write_profiles()
@@ -303,6 +305,8 @@ class Kernel:
             "secret.set": Method(self._secret_set, frozenset({KUI})),
             "secret.list": Method(self._secret_list, frozenset({KUI})),
             "secret.delete": Method(self._secret_delete, frozenset({KUI})),
+            "model.complete": Method(self._model_complete, frozenset({K_CORE})),
+            "model.stream": Method(self._model_stream, frozenset({K_CORE})),
         }
 
     async def _hello(self, params: Any, conn: Any) -> dict[str, Any]:
@@ -402,7 +406,9 @@ class Kernel:
             rid = last["result"].get("receipt")
             out["receipt"] = self._load_receipt(rid) if rid else None
             out["undone_by"] = self._undone_by(aid)
-        out["model_calls"] = []  # the model gateway (and its ModelCallRecords) lands in P0.6
+        # model_call rows are written by the gateway (P0.6); linking them to actions needs conv/turn
+        # plumbing from core, which does not exist yet — surface empty rather than lie.
+        out["model_calls"] = []
         return out
 
     async def _status(self, params: Any, conn: Any) -> dict[str, Any]:
@@ -682,6 +688,16 @@ class Kernel:
 
     def _secret_event(self, event: str, name: str) -> None:
         self.audit.append("system", {"event": event, "ts": self.clock(), "name": name})
+
+    async def _model_complete(self, params: Any, conn: Any) -> dict[str, Any]:
+        return await self.gateway.complete(params, conn)
+
+    async def _model_stream(self, params: Any, conn: Any) -> dict[str, Any]:
+        return await self.gateway.stream(params, conn)
+
+    # SecretStore protocol implementation for the gateway (KER-060 custody stays here)
+    def get(self, name: str) -> str | None:
+        return self._secrets().get(name)
 
     async def _secret_set(self, params: Any, conn: Any) -> dict[str, Any]:
         p = params if isinstance(params, dict) else {}

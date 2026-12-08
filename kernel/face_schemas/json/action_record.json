@@ -88,6 +88,7 @@
         "mode": {
           "enum": [
             "auto_t0",
+            "auto_policy",
             "standing_order",
             "human",
             "none_denied"

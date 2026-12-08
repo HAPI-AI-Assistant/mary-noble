@@ -417,7 +417,7 @@ Capability ids are dotted slugs (`calendar.create_event`), not ULIDs; versions a
 | `approval.*` | `rejected`, `expired`, `hash_mismatch`, `already_decided` |
 | `cap.*` | `not_found`, `schema_invalid`, `timeout`, `failed`, `probation`, `undo_unavailable` |
 | `sandbox.*` | `violation`, `spawn_failed` |
-| `model.*` | `unavailable`, `sensitivity_blocked`, `budget_exceeded`, `invalid_output` |
+| `model.*` | `unavailable`, `sensitivity_blocked`, `budget_exceeded`, `invalid_output`, `route_unknown`, `error` (last two added 2026-12-07 with the gateway build) |
 | `schema.invalid`, `kernel.unavailable`, `kernel.safe_mode`, `core.busy`, `helper.unavailable`, `tcc.denied`, `audit.integrity` | |
 
 `ARC-041`: `user_message` is the *only* text the Talker may speak for an error; raw exceptions/tracebacks are never spoken (SPEC §5.5).

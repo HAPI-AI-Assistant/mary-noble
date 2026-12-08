@@ -28,6 +28,8 @@ CODES = frozenset(
         "model.sensitivity_blocked",
         "model.budget_exceeded",
         "model.invalid_output",
+        "model.route_unknown",
+        "model.error",
         "schema.invalid",
         "kernel.unavailable",
         "kernel.safe_mode",

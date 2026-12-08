@@ -69,6 +69,11 @@ Profiles are generated at kernel start (or on policy change) from templates in t
 ;; realpath() needs metadata on ancestor dirs of the interpreter (measured: without
 ;; this the interpreter cannot even start — spec-conflict #1, decided 2026-12-07)
 (allow file-read-metadata (literal "/opt") (literal "/opt/homebrew"))
+;; the interpreter itself, wherever it lives: injected at generation time from the
+;; resolved sys.executable/sys.base_prefix (uv, Homebrew, framework builds all differ —
+;; measured 2026-12-07: a verbatim fixed-path profile blocks the uv interpreter's own
+;; dylib). Same mechanism as worker.sb's ;;@EXEC/;;@READ. ;;@INTERP expands to file-read* subpaths of the prefix and exe dir, plus exec literals.
+;;@INTERP
 ;; read-only repo (Zone 1/2 source). kernel/ helpers/macos/ *.sb are EXCLUDED below.
 (allow file-read* (subpath "<REPO>"))
 (deny file-read* (subpath "<REPO>/kernel") (subpath "<REPO>/helpers/macos"))

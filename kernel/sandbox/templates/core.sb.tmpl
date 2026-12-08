@@ -6,6 +6,14 @@
 ;; read-only system + interpreter
 (allow file-read* (subpath "/System") (subpath "/usr") (subpath "/Library/Frameworks")
        (subpath "/opt/homebrew") (subpath "/bin") (subpath "/sbin"))
+;; realpath() needs metadata on ancestor dirs of the interpreter (measured: without
+;; this the interpreter cannot even start — spec-conflict #1, decided 2026-12-07)
+(allow file-read-metadata (literal "/opt") (literal "/opt/homebrew"))
+;; the interpreter itself, wherever it lives: injected at generation time from the
+;; resolved sys.executable/sys.base_prefix (uv, Homebrew, framework builds all differ —
+;; measured 2026-12-07: a verbatim fixed-path profile blocks the uv interpreter's own
+;; dylib). Same mechanism as worker.sb's ;;@EXEC/;;@READ. ;;@INTERP expands to file-read* subpaths of the prefix and exe dir, plus exec literals.
+;;@INTERP
 ;; read-only repo (Zone 1/2 source). kernel/ helpers/macos/ *.sb are EXCLUDED below.
 (allow file-read* (subpath "<REPO>"))
 (deny file-read* (subpath "<REPO>/kernel") (subpath "<REPO>/helpers/macos"))
@@ -29,7 +37,19 @@
 ;; the real boundaries are the file/network rules above.
 (allow process-exec (literal "/usr/bin/env") (regex #"python3?(\.[0-9]+)?$")
       (regex #"^/usr/(local/)?bin/git$") (regex #"^/opt/homebrew/bin/git$") (literal "/usr/bin/true"))
+;; fork/spawn itself must be allowed or the exec allowlist is dead letter (deny default
+;; denies process-fork — spec-conflict #3, decided 2026-12-07). The allowlist above still
+;; constrains WHAT may execute; this only permits the act of spawning.
+(allow process-fork)
 
-;; network: loopback only (cloud access is via kernel gateway over UDS);
+;; network: "localhost" only. MEASURED 2026-12-07 (macOS 27, Adam's Mac): SBPL accepts only
+;; "*" or "localhost" as hosts — literal IPs are rejected — and "localhost" matches ALL local
+;; interface addresses (loopback + LAN), verified empirically. Strict loopback-only is not
+;; expressible in SBPL. Accepted residual: core can reach LAN hosts, not the internet.
+;; [DECIDED 2026-12-08 by Adam: cloud egress moves OUT of the kernel core into a
+;; network-enabled gateway worker (binary network, Q23). Core never touches the internet.
+;; KER-070/071/072 semantics unchanged — the gateway remains the single choke point and
+;; audit writer; only its dispatch mechanism changes: kernel spawns a sandboxed worker
+;; carrying the request, worker does the TLS call, response returns over the worker pipe.]
 ;; everything else stays denied by (deny default)
 (allow network-outbound (remote ip "localhost:*"))

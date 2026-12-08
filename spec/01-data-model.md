@@ -928,7 +928,18 @@ send_personal   = false                       # Q13: MUST stay false; kernel rej
               "name": { "type": "string" },
               "kind": { "enum": ["local", "cloud"] },
               "models": { "type": "array", "minItems": 1, "items": { "type": "string" } },
-              "max_sensitivity": { "enum": ["personal", "public"] }
+              "max_sensitivity": { "enum": ["personal", "public"] },
+              "cost_per_mtok": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object", "additionalProperties": false, "required": ["input", "output"],
+                  "properties": {
+                    "input": { "type": "number", "minimum": 0 },
+                    "output": { "type": "number", "minimum": 0 },
+                    "cache_read": { "type": "number", "minimum": 0 }
+                  }
+                }
+              }
             }
           }
         }

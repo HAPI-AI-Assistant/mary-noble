@@ -87,6 +87,7 @@ class Role(Enum):
     challenger = "challenger"
     coder = "coder"
     summarizer = "summarizer"
+    user = "user"
 
 
 class Channel(Enum):

@@ -122,6 +122,15 @@ class MaxSensitivity(Enum):
     public = "public"
 
 
+class CostPerMtok(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    input: Annotated[float, Field(ge=0.0)]
+    output: Annotated[float, Field(ge=0.0)]
+    cache_read: Annotated[float | None, Field(ge=0.0)] = None
+
+
 class RouteItem(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -130,6 +139,7 @@ class RouteItem(BaseModel):
     kind: Kind
     models: Annotated[list[str], Field(min_length=1)]
     max_sensitivity: MaxSensitivity
+    cost_per_mtok: dict[str, CostPerMtok] | None = None
 
 
 class Egress(BaseModel):
