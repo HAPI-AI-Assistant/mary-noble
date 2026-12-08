@@ -25,9 +25,9 @@ from kernel.approvals import PERSONAL_PLACEHOLDER, ApprovalManager, action_paylo
 from kernel.audit import AuditLog
 from kernel.errors import KernelError
 from kernel.gate import Decision, RateLimiter, decide, standing_order_errors
+from kernel.gateway import ModelGateway
 from kernel.helper import HelperLink, HelperUnavailable
 from kernel.jcs import canonical, sha256_hex
-from kernel.gateway import ModelGateway
 from kernel.policy import Policy, load_policy
 from kernel.policy.matchers import glob_match
 from kernel.registry import Capability, Registry
