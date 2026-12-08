@@ -16,6 +16,13 @@ dependencies = [
 face = "kernel.cli:main"
 
 [project.optional-dependencies]
+voice = [
+  "torch==2.15.0",
+  "kokoro==0.9.4",
+  "faster-whisper==1.2.1",
+  "av==19.0.2",
+  "numpy==2.5.5",
+]
 dev = [
   "pytest==9.2.0",
   "ruff==0.17.6",
@@ -29,7 +36,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["kernel*", "core*"]
+include = ["kernel*", "core*", "voice*"]
 
 [tool.setuptools.package-data]
 "*" = ["json/*.json", "templates/*.sb.tmpl"]
