@@ -10,7 +10,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-15
+    # macos-15 arm64 jobs are currently starvation-prone (runner never acquires, cancelled
+    # after ~15 min with zero steps; actions/runner-images#15291). xcode-27 is the closest
+    # public image to Adam's macOS 27 / Xcode 27 target.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       # setup-python ships python-build-standalone, which compiles sqlite3 WITHOUT
