@@ -14,13 +14,15 @@ from core.schemas import new_id
 
 def hello_payload():
     return {
-        "schema_versions": {"event_envelope": 1},
+        "schema_version": 1,
+        "protocol": 1,
+        "persona": {"name": "Mary Noble"},
+        "route": {"brain": "local", "local_model": "none", "cloud_model": None},
+        "senses": {},
+        "voice": {"mic": "off", "wake_word": "hey mary", "stt_max_audio_seconds": 30.0},
+        "budgets": {},
         "policy_version": "pol_00000000000000000000000000",
-        "core_version": "test",
-        "kernel_version": "test",
-        "persona": {"name": "Mary Noble", "voice": "undecided", "mood": "neutral"},
-        "local_model": {"id": "none", "version": "0", "quant": "none", "ram_mb": 0},
-        "budgets": {"tokens": 0, "latency_ms": 0},
+        "safe_mode": False,
     }
 
 

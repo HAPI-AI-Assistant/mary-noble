@@ -15,6 +15,7 @@ from core.roles.talker import Talker
 from core.schemas import new_id, now_ts, validate
 from core.voice_link import VoiceLink
 from voice.acklib import AckSelector
+from voice.config import STT_MAX_AUDIO_SECONDS
 
 ZERO_POLICY = "pol_00000000000000000000000000"
 
@@ -29,6 +30,7 @@ class Core:
         voice_enabled: bool = True,
         brain_enabled: bool = True,
         bus_port: int = 8000,
+        static_root: Path | None = None,
     ):
         self.face_data = face_data
         token_path = face_data / "run" / "bus.token"
@@ -36,6 +38,8 @@ class Core:
         if not token and not dev_open_bus:
             raise RuntimeError(f"bus token missing: {token_path}")
         self.link = kernel_link
+        if self.link is not None:
+            self.link.notification_handler = self._kernel_notification
         self.conv_id = new_id("conv")
         self._turn_lock = asyncio.Lock()
         self._health_task: asyncio.Task[None] | None = None
@@ -49,6 +53,7 @@ class Core:
             hello=self._hello(),
             command_handler=self.handle_command,
             binary_handler=self.handle_audio,
+            static_root=static_root or Path(__file__).resolve().parents[1] / "shell" / "renderer",
         )
         self.voice = VoiceLink(face_data=face_data)
         self.voice_enabled = voice_enabled
@@ -56,15 +61,58 @@ class Core:
         self.doer = DoerRunner(self.bus_emitter())
 
     def _hello(self) -> dict[str, Any]:
-        return {
-            "schema_versions": {"event_envelope": 1, "turn_output": 1, "health": 1, "hello": 1},
+        hello = {
+            "schema_version": 1,
+            "protocol": 1,
+            "persona": {"name": "Mary Noble"},
+            "route": {"brain": "local", "local_model": "none", "cloud_model": None},
+            "senses": {},
+            "voice": {"mic": "off", "wake_word": "hey mary", "stt_max_audio_seconds": STT_MAX_AUDIO_SECONDS},
+            "budgets": {},
             "policy_version": ZERO_POLICY,
-            "core_version": "0.0.0+p0.7",
-            "kernel_version": "unknown",
-            "persona": {"name": "Mary Noble", "voice": "undecided", "mood": "neutral"},
-            "local_model": {"id": "not-selected", "version": "0", "quant": "none", "ram_mb": 0},
-            "budgets": {"tokens": 0, "latency_ms": 0},
+            "safe_mode": False,
         }
+        validate("hello", hello)
+        return hello
+
+    def _apply_policy_hello(self, policy_doc: dict[str, Any]) -> None:
+        """Populate the spec-shaped hello route/sense/voice facts from effective policy."""
+        egress = policy_doc.get("egress") or {}
+        routes = egress.get("route") or []
+        default_name = egress.get("default_route")
+        default_route = next((r for r in routes if r.get("name") == default_name), None) or (
+            routes[0] if routes else {}
+        )
+        local_route = next((r for r in routes if r.get("kind") == "local"), {})
+        cloud_route = next((r for r in routes if r.get("kind") == "cloud"), {})
+        local_models = local_route.get("models") or []
+        cloud_models = cloud_route.get("models") or []
+        route = {
+            "brain": "cloud" if default_route.get("kind") == "cloud" else "local",
+            "local_model": local_models[0] if local_models else "none",
+            "cloud_model": cloud_models[0] if cloud_models else None,
+        }
+        senses_doc = policy_doc.get("senses") or {}
+        senses = {
+            key: bool(senses_doc.get(key))
+            for key in ("s0_context", "s1_screen_text", "s2_screenshot")
+            if key in senses_doc
+        }
+        mic_mode = senses_doc.get("s3_mic", "off")
+        mic = {"off": "off", "ptt": "ptt", "wake": "wake_armed"}.get(mic_mode, "off")
+        self.bus.hello.update(
+            {
+                "route": route,
+                "senses": senses,
+                "voice": {
+                    "mic": mic,
+                    "wake_word": senses_doc.get("wake_word", "hey mary"),
+                    "stt_max_audio_seconds": STT_MAX_AUDIO_SECONDS,
+                },
+                "budgets": {"monthly_budget_usd": float(egress.get("monthly_budget_usd") or 0.0)},
+            }
+        )
+        validate("hello", self.bus.hello)
 
     def bus_emitter(self):
         async def emit(topic, data, **meta):
@@ -101,14 +149,14 @@ class Core:
             self.kernel_hello = await self.link.call("session.hello", {})
             try:
                 policy = await self.link.call("policy.get_effective", {})
-                version = policy.get("policy", {}).get("meta", {}).get("version")
+                policy_doc = policy.get("policy", {})
+                version = policy_doc.get("meta", {}).get("version")
                 self.bus.hello["policy_version"] = version or self.bus.hello["policy_version"]
+                self._apply_policy_hello(policy_doc)
             except Exception:
                 pass  # hello still valid with the zero-policy placeholder; kernel health loop reports reality
-            self.bus.hello["kernel_version"] = self.kernel_hello.get("kernel_version", "unknown")
-            schemas = self.kernel_hello.get("schema_versions")
-            if isinstance(schemas, dict) and schemas:
-                self.bus.hello["schema_versions"] = schemas
+            self.bus.hello["safe_mode"] = bool(self.kernel_hello.get("safe_mode"))
+            validate("hello", self.bus.hello)
             self._health_task = asyncio.create_task(self._health_loop(), name="core-health")
         await self.bus.start()
         if self.voice_enabled:
@@ -117,6 +165,7 @@ class Core:
             except Exception as e:
                 # spec/04 §6: Kokoro/whisper missing or crashing ⇒ text-only mode, visibly degraded
                 self.voice.degraded_reason = str(e)[:300]
+        await self._emit_health()
 
     async def stop(self) -> None:
         if self.voice_enabled:
@@ -128,6 +177,39 @@ class Core:
         await self.bus.close()
         if self.link is not None:
             await self.link.close()
+
+    async def _emit_health(self) -> None:
+        """Best-effort local health mirror for the shell; kernel remains the authority for actions."""
+        voice_state = "up" if self.voice.available else ("degraded" if self.voice_enabled else "down")
+        components = {
+            "core": {"state": "up"},
+            "voice": {"state": voice_state},
+        }
+        if self.voice.degraded_reason:
+            components["voice"]["reason"] = self.voice.degraded_reason[:200]
+        if self.link is None:
+            components["kernel"] = {"state": "down", "reason": "no kernel link; deterministic fallback"}
+        else:
+            components["kernel"] = {"state": "up"}
+        await self.bus.emit(
+            "system.health",
+            {
+                "schema_version": 1,
+                "safe_mode": bool(self.kernel_hello.get("safe_mode")),
+                "components": components,
+            },
+        )
+
+    async def _kernel_notification(self, method: str, params: dict[str, Any]) -> None:
+        """Relay kernel display-only notifications onto the bus (KUI authority stays kernel-side)."""
+        if method == "approval.notify":
+            await self.bus.emit("approval.requested", params)
+        elif method in {"approval.decided", "approval.expired"}:
+            await self.bus.emit(method, params)
+        elif method == "sense.indicator":
+            await self.bus.emit("sense.indicator", params, trust="own_memory", sens="public")
+        elif method == "system.health":
+            await self.bus.emit("system.health", params)
 
     async def _health_loop(self) -> None:
         assert self.link is not None
@@ -213,6 +295,7 @@ class Core:
             sentences = await self.voice.synthesize(text)
         except Exception as e:
             self.voice.degraded_reason = str(e)[:300]
+            await self._emit_health()
             return
         for i, sentence in enumerate(sentences):
             await self.bus.emit(
@@ -307,6 +390,7 @@ def run_core(*, face_data: Path, bus_port: int = 8000, dev_open_bus: bool = Fals
             dev_open_bus=dev_open_bus,
             bus_port=bus_port,
             brain_enabled=os.environ.get("FACE_BRAIN_OFF") != "1",
+            voice_enabled=os.environ.get("FACE_VOICE_OFF") != "1",
         )
         await core.start()
         try:

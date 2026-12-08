@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import socket
 import struct
 from typing import Any
 
 MAX_FRAME = 8 << 20
+
+log = logging.getLogger(__name__)
 
 
 def encode_frame(obj: Any) -> bytes:
@@ -42,6 +45,7 @@ class KernelLink:
 
     def __init__(self, fd: int):
         self.fd = fd
+        self.notification_handler = None
         self.reader: asyncio.StreamReader | None = None
         self.writer: asyncio.StreamWriter | None = None
         self._next_id = 0
@@ -91,13 +95,18 @@ class KernelLink:
             msg = json.loads(frame)
             id_ = msg.get("id")
             fut = self._pending.get(id_)
-            if fut is None or fut.done():
+            if fut is not None and not fut.done():
+                if "error" in msg:
+                    err = msg["error"]
+                    fut.set_exception(RuntimeError(f"{err.get('code')}: {err.get('message')}"))
+                else:
+                    fut.set_result(msg.get("result"))
                 continue
-            if "error" in msg:
-                err = msg["error"]
-                fut.set_exception(RuntimeError(f"{err.get('code')}: {err.get('message')}"))
-            else:
-                fut.set_result(msg.get("result"))
+            if "method" in msg and self.notification_handler is not None:
+                try:
+                    await self.notification_handler(msg["method"], msg.get("params") or {})
+                except Exception:
+                    log.exception("kernel notification relay failed: %s", msg.get("method"))
         for fut in self._pending.values():
             if not fut.done():
                 fut.set_exception(ConnectionError("kernel link closed"))

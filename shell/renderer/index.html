@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
+<title>Mary Noble // FACE</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body class="shell compact">
+<div id="backdrop" aria-hidden="true"></div>
+<canvas id="avatar" width="600" height="400" aria-label="Mary avatar"></canvas>
+<div id="scanlines" aria-hidden="true"></div>
+
+<header id="brand">
+  <h1>Mary Noble</h1>
+  <div class="sub">FACE // BUS UPLINK</div>
+</header>
+
+<div id="cbar">
+  <span id="cdot"></span>
+  <span id="callsign">MARY // UPLINK</span>
+  <span id="clink">OFFLINE</span>
+  <button id="expand" type="button">expand</button>
+</div>
+
+<div id="banner" hidden></div>
+
+<aside id="hud" aria-label="assistant panels">
+  <section class="panel" data-tag="LINK">
+    <div class="row"><span>bus</span><b id="link-state">offline</b></div>
+    <div class="row"><span>brain</span><b id="brain-state">unknown</b></div>
+    <div class="row"><span>state</span><b id="state">idle</b></div>
+  </section>
+
+  <section class="panel" data-tag="INDICATORS">
+    <div class="row"><span><i id="sense-dot" class="dot off"></i>senses</span><b id="sense-state">unknown</b></div>
+    <div class="row"><span><i id="mic-dot" class="dot off"></i>mic</span><b id="mic-state">off</b></div>
+    <div class="row"><span>model</span><b id="model-state">unknown</b></div>
+  </section>
+
+  <section class="panel" data-tag="APPROVALS">
+    <div id="approvals-empty" class="muted">no approval mirrors</div>
+    <div id="approvals"></div>
+  </section>
+
+  <section class="panel" data-tag="COGNITION">
+    <div id="mind-log"></div>
+  </section>
+
+  <section class="panel" data-tag="CONVERSATION">
+    <div id="conversation"></div>
+  </section>
+</aside>
+
+<div id="sub" aria-live="polite"></div>
+
+<form id="inputbar" autocomplete="off">
+  <input id="input" name="text" maxlength="4000" placeholder="type to Mary…" aria-label="typed message to Mary">
+  <button id="mic" type="button" disabled title="mic capture is outside this typed-chat slice">●</button>
+  <button id="send" type="submit">send</button>
+</form>
+
+<div id="cfooter">
+  <span id="cbrain">BRAIN · unknown</span>
+  <span id="cstate"></span>
+</div>
+<button id="collapse" type="button">collapse</button>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>

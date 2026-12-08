@@ -467,6 +467,7 @@ class Kernel:
         self.audit.append("system", {"event": event, "ts": self.clock(), "channel": conn.channel})
         state = "paused" if paused else "on"
         await self.rpc.broadcast(KUI, "sense.indicator", {"senses": state})
+        await self.rpc.broadcast(K_CORE, "sense.indicator", {"senses": state})
         return {"senses": state, "helper_acknowledged": helper_ok}
 
     async def _senses_pause(self, params: Any, conn: Any) -> dict[str, Any]:
