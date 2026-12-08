@@ -1,0 +1,13 @@
+schema_version = 1
+id = "notes.fixture_append"
+version = "1.0.0"
+summary = "Synthetic test capability notes.fixture_append"
+origin = "builtin"
+risk = "T1"
+reversible = true
+supports_dry_run = true
+permissions = []
+network = []
+secrets = []
+output_sensitivity = "personal"
+

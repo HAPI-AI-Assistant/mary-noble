@@ -7,6 +7,7 @@ dependencies = [
   "pydantic==2.14.4",
   "jsonschema==4.26.0",
   "referencing==0.37.0",
+  "rfc8785==0.1.4",
 ]
 
 [project.optional-dependencies]
@@ -15,6 +16,7 @@ dev = [
   "ruff==0.17.6",
   "datamodel-code-generator==0.105.0",
   "sqlite-vec==0.1.9",
+  "coverage==7.17.5",
 ]
 
 [build-system]
@@ -25,7 +27,7 @@ build-backend = "setuptools.build_meta"
 include = ["kernel*", "core*"]
 
 [tool.setuptools.package-data]
-"*" = ["json/*.json"]
+"*" = ["json/*.json", "templates/*.sb.tmpl"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

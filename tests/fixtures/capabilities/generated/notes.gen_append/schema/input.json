@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["folder","text"],"properties":{"folder":{"type":"string"},"text":{"type":"string","maxLength":200},"pin":{"type":"string","x-redact":true}}}

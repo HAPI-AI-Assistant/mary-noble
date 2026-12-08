@@ -43,4 +43,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest
 ```
 
+Kernel tests under `tests/kernel/` run real sandboxed workers via `/usr/bin/sandbox-exec` (macOS only; skipped elsewhere).
+Synthetic capabilities for them live in `tests/fixtures/capabilities/`. Tests marked `needs_real_mac` are xfailed on the VM.
+
 `kernel/face_schemas/{json,models}`, `core/schemas/` and `migrations/` are generated from `spec/01-data-model.md`; never edit them by hand.

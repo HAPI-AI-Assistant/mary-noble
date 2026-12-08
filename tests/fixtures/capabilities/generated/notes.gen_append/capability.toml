@@ -1,0 +1,15 @@
+schema_version = 1
+id = "notes.gen_append"
+version = "1.0.0"
+summary = "Synthetic test capability notes.gen_append"
+origin = "generated"
+risk = "T1"
+reversible = true
+supports_dry_run = true
+permissions = []
+network = []
+secrets = []
+output_sensitivity = "personal"
+probation_uses = 2
+[generated]
+proposal = "wsp_01JEXAMPXE000000000000000A"

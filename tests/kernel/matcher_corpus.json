@@ -1,0 +1,1799 @@
+{
+ "_doc": "KER-T02 corpus for kernel/policy/matchers.py. Hand-written expectations; do not generate from the code under test.",
+ "glob": [
+  [
+   "calendar.*",
+   "calendar.create_event",
+   true
+  ],
+  [
+   "calendar.*",
+   "calendar.delete_event",
+   true
+  ],
+  [
+   "calendar.*",
+   "calendar.events.list",
+   true
+  ],
+  [
+   "calendar.*",
+   "calendar",
+   false
+  ],
+  [
+   "calendar.*",
+   "calendarx.create_event",
+   false
+  ],
+  [
+   "calendar.*",
+   "xcalendar.create_event",
+   false
+  ],
+  [
+   "calendar.*",
+   "reminders.create",
+   false
+  ],
+  [
+   "calendar.*",
+   "Calendar.create_event",
+   false
+  ],
+  [
+   "calendar.*",
+   "calendar.",
+   false
+  ],
+  [
+   "calendar.*",
+   "",
+   false
+  ],
+  [
+   "calendar.create_event",
+   "calendar.create_event",
+   true
+  ],
+  [
+   "calendar.create_event",
+   "calendar.create_events",
+   false
+  ],
+  [
+   "calendar.create_event",
+   "calendar.create",
+   false
+  ],
+  [
+   "calendar.create_event",
+   "calendar.create_event.x",
+   false
+  ],
+  [
+   "notes.*",
+   "notes.append",
+   true
+  ],
+  [
+   "notes.*",
+   "notes.a.b.c",
+   true
+  ],
+  [
+   "notes.append.*",
+   "notes.append.v2",
+   true
+  ],
+  [
+   "notes.append.*",
+   "notes.append",
+   false
+  ],
+  [
+   "notes.append.*",
+   "notes.appendix",
+   false
+  ],
+  [
+   "*",
+   "notes.append",
+   false
+  ],
+  [
+   "*.append",
+   "notes.append",
+   false
+  ],
+  [
+   "notes*",
+   "notes.append",
+   false
+  ],
+  [
+   "no*tes.x",
+   "notes.x",
+   false
+  ],
+  [
+   "notes.**",
+   "notes.append",
+   false
+  ],
+  [
+   "notes.*.x",
+   "notes.a.x",
+   false
+  ],
+  [
+   "notes.?",
+   "notes.a",
+   false
+  ],
+  [
+   "notes.[a]",
+   "notes.a",
+   false
+  ],
+  [
+   "",
+   "notes.a",
+   false
+  ],
+  [
+   "NOTES.*",
+   "NOTES.a",
+   false
+  ],
+  [
+   "notes.*",
+   "notes.*",
+   false
+  ],
+  [
+   "notes.*",
+   "notes.app-end",
+   false
+  ],
+  [
+   "notes.*",
+   "notes.app end",
+   false
+  ],
+  [
+   "notes.*",
+   "notes..x",
+   false
+  ],
+  [
+   "notes..*",
+   "notes..x",
+   false
+  ],
+  [
+   ".*",
+   ".x",
+   false
+  ],
+  [
+   "mail.*",
+   "mail.triage",
+   true
+  ],
+  [
+   "mail",
+   "mail",
+   true
+  ],
+  [
+   "mail",
+   "mail.triage",
+   false
+  ],
+  [
+   "a1_b.*",
+   "a1_b.c2_d",
+   true
+  ],
+  [
+   "a1_b.c2_d",
+   "a1_b.c2_d",
+   true
+  ],
+  [
+   "reminders.*",
+   "reminders.create",
+   true
+  ],
+  [
+   "reminders.*",
+   "reminder.create",
+   false
+  ],
+  [
+   "reminders.create",
+   "reminders.*",
+   false
+  ],
+  [
+   "finance.*",
+   "finance.pay",
+   true
+  ],
+  [
+   "finance.pay",
+   "finance.pay ",
+   false
+  ],
+  [
+   "web.*",
+   "web.fetch",
+   true
+  ],
+  [
+   "web.fetch",
+   "web.Fetch",
+   false
+  ],
+  [
+   "telegram.*",
+   "telegram.send",
+   true
+  ]
+ ],
+ "glob_valid": [
+  [
+   "calendar.*",
+   true
+  ],
+  [
+   "calendar.create_event",
+   true
+  ],
+  [
+   "a",
+   true
+  ],
+  [
+   "a.b.c.*",
+   true
+  ],
+  [
+   "*",
+   false
+  ],
+  [
+   "*.x",
+   false
+  ],
+  [
+   "a*",
+   false
+  ],
+  [
+   "a.*.b",
+   false
+  ],
+  [
+   "a.**",
+   false
+  ],
+  [
+   "",
+   false
+  ],
+  [
+   "A.*",
+   false
+  ],
+  [
+   "a..*",
+   false
+  ],
+  [
+   "a.b-c",
+   false
+  ],
+  [
+   null,
+   false
+  ],
+  [
+   7,
+   false
+  ]
+ ],
+ "overlap": [
+  [
+   "calendar.*",
+   "calendar.create_event",
+   true
+  ],
+  [
+   "calendar.create_event",
+   "calendar.*",
+   true
+  ],
+  [
+   "calendar.*",
+   "calendar.events.*",
+   true
+  ],
+  [
+   "calendar.events.*",
+   "calendar.*",
+   true
+  ],
+  [
+   "calendar.*",
+   "reminders.*",
+   false
+  ],
+  [
+   "calendar.*",
+   "calendarx.*",
+   false
+  ],
+  [
+   "calendar.a",
+   "calendar.a",
+   true
+  ],
+  [
+   "calendar.a",
+   "calendar.b",
+   false
+  ],
+  [
+   "calendar.*",
+   "calendar",
+   false
+  ],
+  [
+   "calendar.*",
+   "bad*",
+   false
+  ],
+  [
+   "bad*",
+   "calendar.*",
+   false
+  ],
+  [
+   "notes.*",
+   "notes.*",
+   true
+  ]
+ ],
+ "pointer": [
+  [
+   {
+    "a": 1
+   },
+   "/a",
+   1
+  ],
+  [
+   {
+    "a": {
+     "b": [
+      10,
+      20
+     ]
+    }
+   },
+   "/a/b/1",
+   20
+  ],
+  [
+   {
+    "a": {
+     "b": [
+      10,
+      20
+     ]
+    }
+   },
+   "/a/b/2",
+   "$MISSING"
+  ],
+  [
+   {
+    "a": {
+     "b": [
+      10,
+      20
+     ]
+    }
+   },
+   "/a/b/01",
+   "$MISSING"
+  ],
+  [
+   {
+    "a": {
+     "b": [
+      10,
+      20
+     ]
+    }
+   },
+   "/a/b/-",
+   "$MISSING"
+  ],
+  [
+   {
+    "a": {
+     "b": [
+      10,
+      20
+     ]
+    }
+   },
+   "/a/b/x",
+   "$MISSING"
+  ],
+  [
+   {
+    "a/b": 1
+   },
+   "/a~1b",
+   1
+  ],
+  [
+   {
+    "m~n": 2
+   },
+   "/m~0n",
+   2
+  ],
+  [
+   {
+    "m~n": 2
+   },
+   "/m~2n",
+   "$MISSING"
+  ],
+  [
+   {
+    "m~": 2
+   },
+   "/m~",
+   "$MISSING"
+  ],
+  [
+   {
+    "": 3
+   },
+   "/",
+   3
+  ],
+  [
+   {
+    "a": null
+   },
+   "/a",
+   null
+  ],
+  [
+   {
+    "a": 1
+   },
+   "/a/b",
+   "$MISSING"
+  ],
+  [
+   {
+    "a": "str"
+   },
+   "/a/0",
+   "$MISSING"
+  ],
+  [
+   {
+    "a": 1
+   },
+   "a",
+   "$MISSING"
+  ],
+  [
+   {
+    "a": 1
+   },
+   "",
+   "$MISSING"
+  ],
+  [
+   {
+    "a": 1
+   },
+   5,
+   "$MISSING"
+  ],
+  [
+   [
+    1,
+    2
+   ],
+   "/0",
+   1
+  ],
+  [
+   {
+    "a": {
+     "": {
+      "": 4
+     }
+    }
+   },
+   "/a//",
+   4
+  ],
+  [
+   {
+    "a": [
+     {
+      "b": true
+     }
+    ]
+   },
+   "/a/0/b",
+   true
+  ]
+ ],
+ "constraints": [
+  [
+   {
+    "pointer": "/calendar",
+    "op": "eq",
+    "value": "Personal"
+   },
+   {
+    "calendar": "Personal"
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/calendar",
+    "op": "eq",
+    "value": "Personal"
+   },
+   {
+    "calendar": "Work"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/calendar",
+    "op": "eq",
+    "value": "Personal"
+   },
+   {
+    "calendar": "personal"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/calendar",
+    "op": "eq",
+    "value": "Personal"
+   },
+   {},
+   false
+  ],
+  [
+   {
+    "pointer": "/calendar",
+    "op": "eq",
+    "value": "Personal"
+   },
+   {
+    "calendar": null
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/calendar",
+    "op": "eq"
+   },
+   {
+    "calendar": "Personal"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/n",
+    "op": "eq",
+    "value": 1
+   },
+   {
+    "n": 1
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/n",
+    "op": "eq",
+    "value": 1
+   },
+   {
+    "n": 1.0
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/n",
+    "op": "eq",
+    "value": 1
+   },
+   {
+    "n": true
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/n",
+    "op": "eq",
+    "value": true
+   },
+   {
+    "n": 1
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/n",
+    "op": "eq",
+    "value": true
+   },
+   {
+    "n": true
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/n",
+    "op": "eq",
+    "value": false
+   },
+   {
+    "n": 0
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/n",
+    "op": "eq",
+    "value": "1"
+   },
+   {
+    "n": 1
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/n",
+    "op": "eq",
+    "value": null
+   },
+   {
+    "n": null
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/n",
+    "op": "eq",
+    "value": null
+   },
+   {},
+   false
+  ],
+  [
+   {
+    "pointer": "/l",
+    "op": "eq",
+    "value": [
+     1,
+     2
+    ]
+   },
+   {
+    "l": [
+     1,
+     2
+    ]
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/l",
+    "op": "eq",
+    "value": [
+     1,
+     2
+    ]
+   },
+   {
+    "l": [
+     2,
+     1
+    ]
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/l",
+    "op": "eq",
+    "value": [
+     1,
+     2
+    ]
+   },
+   {
+    "l": [
+     1,
+     2,
+     3
+    ]
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/l",
+    "op": "eq",
+    "value": [
+     true
+    ]
+   },
+   {
+    "l": [
+     1
+    ]
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/o",
+    "op": "eq",
+    "value": {
+     "a": 1
+    }
+   },
+   {
+    "o": {
+     "a": 1
+    }
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/o",
+    "op": "eq",
+    "value": {
+     "a": 1
+    }
+   },
+   {
+    "o": {
+     "a": 1,
+     "b": 2
+    }
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/o",
+    "op": "eq",
+    "value": {
+     "a": 1
+    }
+   },
+   {
+    "o": {
+     "a": true
+    }
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/o",
+    "op": "eq",
+    "value": {
+     "a": 1
+    }
+   },
+   {
+    "o": {
+     "b": 1
+    }
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/o/a",
+    "op": "eq",
+    "value": 1
+   },
+   {
+    "o": {
+     "a": 1
+    }
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/l/0",
+    "op": "eq",
+    "value": "x"
+   },
+   {
+    "l": [
+     "x"
+    ]
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/l/1",
+    "op": "eq",
+    "value": "x"
+   },
+   {
+    "l": [
+     "x"
+    ]
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": [
+     "Personal",
+     "Family"
+    ]
+   },
+   {
+    "c": "Family"
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": [
+     "Personal",
+     "Family"
+    ]
+   },
+   {
+    "c": "Work"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": [
+     "Personal",
+     "Family"
+    ]
+   },
+   {},
+   false
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": []
+   },
+   {
+    "c": "Work"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": "Personal"
+   },
+   {
+    "c": "Personal"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": {
+     "Personal": 1
+    }
+   },
+   {
+    "c": "Personal"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in"
+   },
+   {
+    "c": "Personal"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": [
+     1,
+     2
+    ]
+   },
+   {
+    "c": true
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": [
+     true
+    ]
+   },
+   {
+    "c": 1
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": [
+     null
+    ]
+   },
+   {
+    "c": null
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/c",
+    "op": "in",
+    "value": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "c": [
+     1
+    ]
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/x",
+    "op": "absent"
+   },
+   {},
+   true
+  ],
+  [
+   {
+    "pointer": "/x",
+    "op": "absent"
+   },
+   {
+    "x": null
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/x",
+    "op": "absent"
+   },
+   {
+    "x": ""
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/x",
+    "op": "absent"
+   },
+   {
+    "x": []
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/x/y",
+    "op": "absent"
+   },
+   {
+    "x": {}
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/x/y",
+    "op": "absent"
+   },
+   {
+    "x": "s"
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/x",
+    "op": "absent",
+    "value": 1
+   },
+   {},
+   true
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {},
+   true
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": null
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": ""
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": []
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": [
+     "a@example.invalid"
+    ]
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": " "
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": 0
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": false
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": {}
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": [
+     null
+    ]
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/i",
+    "op": "empty"
+   },
+   {
+    "i": [
+     ""
+    ]
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 5
+   },
+   {
+    "t": "abc"
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 5
+   },
+   {
+    "t": "abcde"
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 5
+   },
+   {
+    "t": "abcdef"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 5
+   },
+   {
+    "t": ""
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 0
+   },
+   {
+    "t": ""
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 0
+   },
+   {
+    "t": "a"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": -1
+   },
+   {
+    "t": ""
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 5
+   },
+   {},
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 5
+   },
+   {
+    "t": null
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 5
+   },
+   {
+    "t": [
+     "a"
+    ]
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 5
+   },
+   {
+    "t": 12
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": "5"
+   },
+   {
+    "t": "abc"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": true
+   },
+   {
+    "t": "a"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 5.5
+   },
+   {
+    "t": "abc"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len"
+   },
+   {
+    "t": "abc"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/t",
+    "op": "max_len",
+    "value": 3
+   },
+   {
+    "t": "äöü"
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": "/Users/adam/Notes/"
+   },
+   {
+    "p": "/Users/adam/Notes/a.md"
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": "/Users/adam/Notes/"
+   },
+   {
+    "p": "/Users/adam/Notes"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": "/Users/adam/Notes/"
+   },
+   {
+    "p": "/Users/adam/notes/a.md"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": "/Users/adam/Notes/"
+   },
+   {
+    "p": "x/Users/adam/Notes/a"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": ""
+   },
+   {
+    "p": "anything"
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": "a"
+   },
+   {},
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": "a"
+   },
+   {
+    "p": null
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": "a"
+   },
+   {
+    "p": [
+     "a"
+    ]
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": "1"
+   },
+   {
+    "p": 12
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix",
+    "value": 1
+   },
+   {
+    "p": "12"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "prefix"
+   },
+   {
+    "p": "12"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "matches",
+    "value": ".*"
+   },
+   {
+    "p": "x"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "EQ",
+    "value": "x"
+   },
+   {
+    "p": "x"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p"
+   },
+   {
+    "p": "x"
+   },
+   false
+  ],
+  [
+   {
+    "op": "eq",
+    "value": "x"
+   },
+   {
+    "p": "x"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "p",
+    "op": "eq",
+    "value": "x"
+   },
+   {
+    "p": "x"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "",
+    "op": "eq",
+    "value": {
+     "p": "x"
+    }
+   },
+   {
+    "p": "x"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": 3,
+    "op": "eq",
+    "value": "x"
+   },
+   {
+    "p": "x"
+   },
+   false
+  ],
+  [
+   "not a constraint",
+   {
+    "p": "x"
+   },
+   false
+  ],
+  [
+   null,
+   {
+    "p": "x"
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/p",
+    "op": "eq",
+    "value": "x"
+   },
+   "not an object",
+   false
+  ],
+  [
+   {
+    "pointer": "/0",
+    "op": "eq",
+    "value": "x"
+   },
+   [
+    "x"
+   ],
+   true
+  ],
+  [
+   {
+    "pointer": "/a~1b",
+    "op": "eq",
+    "value": 1
+   },
+   {
+    "a/b": 1
+   },
+   true
+  ],
+  [
+   {
+    "pointer": "/a/b",
+    "op": "eq",
+    "value": 1
+   },
+   {
+    "a/b": 1
+   },
+   false
+  ]
+ ],
+ "constraint_lists": [
+  [
+   [],
+   {
+    "a": 1
+   },
+   true
+  ],
+  [
+   null,
+   {
+    "a": 1
+   },
+   true
+  ],
+  [
+   [
+    {
+     "pointer": "/a",
+     "op": "eq",
+     "value": 1
+    },
+    {
+     "pointer": "/b",
+     "op": "empty"
+    }
+   ],
+   {
+    "a": 1
+   },
+   true
+  ],
+  [
+   [
+    {
+     "pointer": "/a",
+     "op": "eq",
+     "value": 1
+    },
+    {
+     "pointer": "/b",
+     "op": "empty"
+    }
+   ],
+   {
+    "a": 1,
+    "b": [
+     1
+    ]
+   },
+   false
+  ],
+  [
+   [
+    {
+     "pointer": "/a",
+     "op": "eq",
+     "value": 1
+    },
+    {
+     "pointer": "/a",
+     "op": "eq",
+     "value": 2
+    }
+   ],
+   {
+    "a": 1
+   },
+   false
+  ],
+  [
+   [
+    {
+     "pointer": "/a",
+     "op": "eq",
+     "value": 1
+    },
+    "junk"
+   ],
+   {
+    "a": 1
+   },
+   false
+  ],
+  [
+   "not a list",
+   {
+    "a": 1
+   },
+   false
+  ],
+  [
+   {
+    "pointer": "/a",
+    "op": "eq",
+    "value": 1
+   },
+   {
+    "a": 1
+   },
+   false
+  ],
+  [
+   [
+    {
+     "pointer": "/calendar",
+     "op": "eq",
+     "value": "Personal"
+    },
+    {
+     "pointer": "/invitees",
+     "op": "empty"
+    }
+   ],
+   {
+    "calendar": "Personal",
+    "invitees": []
+   },
+   true
+  ],
+  [
+   [
+    {
+     "pointer": "/calendar",
+     "op": "eq",
+     "value": "Personal"
+    },
+    {
+     "pointer": "/invitees",
+     "op": "empty"
+    }
+   ],
+   {
+    "calendar": "Personal"
+   },
+   true
+  ],
+  [
+   [
+    {
+     "pointer": "/calendar",
+     "op": "eq",
+     "value": "Personal"
+    },
+    {
+     "pointer": "/invitees",
+     "op": "empty"
+    }
+   ],
+   {
+    "invitees": []
+   },
+   false
+  ],
+  [
+   [
+    {
+     "pointer": "/calendar",
+     "op": "eq",
+     "value": "Personal"
+    },
+    {
+     "pointer": "/invitees",
+     "op": "empty"
+    }
+   ],
+   {
+    "calendar": "Personal",
+    "invitees": [
+     "x@example.invalid"
+    ]
+   },
+   false
+  ]
+ ]
+}

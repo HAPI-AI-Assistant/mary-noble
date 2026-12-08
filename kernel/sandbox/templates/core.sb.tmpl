@@ -1,0 +1,35 @@
+;; core.sb — generated; do not hand-edit
+(version 1)
+(deny default)
+(import "system.sb")
+
+;; read-only system + interpreter
+(allow file-read* (subpath "/System") (subpath "/usr") (subpath "/Library/Frameworks")
+       (subpath "/opt/homebrew") (subpath "/bin") (subpath "/sbin"))
+;; read-only repo (Zone 1/2 source). kernel/ helpers/macos/ *.sb are EXCLUDED below.
+(allow file-read* (subpath "<REPO>"))
+(deny file-read* (subpath "<REPO>/kernel") (subpath "<REPO>/helpers/macos"))
+(deny file-read* (regex #"<REPO>/.*\.sb$"))
+
+;; Zone 3 + runtime writes. NOTE: core has NO write access to the repo at all —
+;; capabilities and core code change only via the workshop (kernel-owned).
+;; Zone 3 data (persona prompt, preferences, routines, memory notes) lives in
+;; the vault and FACE data dir, not the repo [ASSUMPTION - confirmed in 03/06].
+(allow file-write* (subpath "<FACE_DATA>") (subpath "<VAULT>/Life/FACE") (subpath "<VAULT>/.git")
+       (literal "/dev/null") (subpath "/tmp") (subpath "/private/tmp"))
+
+;; the kernel tree: nothing — no read, no write, no flags (Q17)
+(deny file-read* file-write* file-write-flags (subpath "<FACE_KERNEL>"))
+
+;; process: posix spawn of known interpreters/tools only; NEVER sandbox-exec/chflags/security
+(deny process-exec (literal "/usr/bin/sandbox-exec") (literal "/usr/bin/chflags")
+      (literal "/usr/bin/security"))
+;; exec allowlist: interpreter + git (vault memory commits, DAT-084) + true.
+;; Honest limit: anything python itself can do in-process is not bound by this list;
+;; the real boundaries are the file/network rules above.
+(allow process-exec (literal "/usr/bin/env") (regex #"python3?(\.[0-9]+)?$")
+      (regex #"^/usr/(local/)?bin/git$") (regex #"^/opt/homebrew/bin/git$") (literal "/usr/bin/true"))
+
+;; network: loopback only (cloud access is via kernel gateway over UDS);
+;; everything else stays denied by (deny default)
+(allow network-outbound (remote ip "localhost:*"))

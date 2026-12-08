@@ -1,0 +1,5 @@
+;; network: manifest `network` is non-empty ⇒ outbound IP to any host (Q23: binary; hosts reviewed at activation).
+;; IP only: unix-domain sockets (e.g. the kernel UI socket) stay denied even for networked workers.
+(allow network-outbound (remote ip))
+(allow system-socket)
+(allow mach-lookup (global-name "com.apple.dnssd.service") (global-name "com.apple.SystemConfiguration.configd"))

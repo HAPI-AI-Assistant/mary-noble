@@ -1,0 +1,26 @@
+;; worker.sb — generated; do not hand-edit (spec/02 KER-012)
+(version 1)
+(deny default)
+(import "system.sb")
+
+;; path resolution (realpath) needs metadata of every ancestor directory of what is readable
+(allow file-read-metadata ;;@ANCESTORS
+)
+;; read-only system, interpreter, the capability folder, declared fs.read paths
+(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share") (subpath "/Library/Frameworks")
+       (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/null")
+       (subpath "<CAP_DIR>") (subpath "<WORKER_TMP>") ;;@READ
+)
+;; writes: worker temp + declared fs.write paths only
+(allow file-write* (literal "/dev/null") (subpath "<WORKER_TMP>") ;;@WRITE
+)
+
+;; the kernel tree: nothing — no read, no write, no flags (Q17)
+(deny file-read* file-write* file-write-flags (subpath "<FACE_KERNEL>"))
+
+;; process: the interpreter is the only executable; no process-fork, so no children at all
+(deny process-exec (literal "/usr/bin/sandbox-exec") (literal "/usr/bin/chflags") (literal "/usr/bin/security"))
+(allow process-exec ;;@EXEC
+)
+
+;;@NETWORK
