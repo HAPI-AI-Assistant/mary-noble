@@ -242,6 +242,31 @@
                   "personal",
                   "public"
                 ]
+              },
+              "cost_per_mtok": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "input",
+                    "output"
+                  ],
+                  "properties": {
+                    "input": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "cache_read": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
               }
             }
           }

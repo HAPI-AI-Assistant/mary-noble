@@ -23,6 +23,7 @@ class ContextRef(RootModel[str]):
 
 class Mode(Enum):
     auto_t0 = "auto_t0"
+    auto_policy = "auto_policy"
     standing_order = "standing_order"
     human = "human"
     none_denied = "none_denied"

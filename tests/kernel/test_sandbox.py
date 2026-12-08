@@ -130,12 +130,8 @@ def test_failed_probe_puts_kernel_in_safe_mode_and_refuses_execution():
 
 
 @needs_sandbox
-@pytest.mark.xfail(
-    strict=False,  # observed failing with Homebrew Python on the VM; other interpreters untested
-    reason="spec-conflict: verbatim core.sb (02 §3.1) lacks file-read-metadata on the interpreter's ancestor dirs "
-    "(e.g. /opt for Homebrew), so the interpreter cannot start; kernel fails closed into safe mode",
-)
 def test_core_profile_passes_every_probe(base):
+    # spec-conflict resolved 2026-12-07: /opt metadata rule + process-fork added to the spec profile (SC1/SC3).
     prof = sb.core_profile(
         repo=base / "repo", face_data=base / "data", vault=base / "vault", face_kernel=base / "kernel"
     )
