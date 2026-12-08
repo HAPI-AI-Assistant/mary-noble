@@ -97,11 +97,13 @@ class Booted:
 
 @contextlib.asynccontextmanager
 async def booted(
-    policy_text: str | None = SPEC_POLICY, *, run_probes: bool = False, **kw: Any
+    policy_text: str | None = SPEC_POLICY, *, run_probes: bool = False, base: Path | None = None, **kw: Any
 ) -> AsyncIterator[Booted]:
+    """Boot a kernel. With `base`, reuse that tree (restart tests) and leave cleanup to the caller."""
     import asyncio
 
-    base = short_tmp()
+    owned = base is None
+    base = base or short_tmp()
     paths = make_paths(base, policy_text)
     k = Kernel(paths, run_probes=run_probes, **kw)
     await k.start()
@@ -116,7 +118,8 @@ async def booted(
         await core.close()
         await ui.close()
         await k.stop()
-        shutil.rmtree(base, ignore_errors=True)
+        if owned:
+            shutil.rmtree(base, ignore_errors=True)
 
 
 def standing_order_draft(

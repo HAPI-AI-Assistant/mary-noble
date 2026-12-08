@@ -1,13 +1,15 @@
 """Kernel process core: wires policy, gate, approvals, audit, workers, sandbox and RPC (spec/02 §3).
 
-Not wired yet (later work packages): supervision of children, model gateway, secrets broker, workshop, CLI.
+Not wired yet (later work packages): supervision of children, model gateway, secrets broker, workshop.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
+import re
 import secrets
 import socket
 import sys
@@ -25,11 +27,25 @@ from kernel.errors import KernelError
 from kernel.gate import Decision, RateLimiter, decide, standing_order_errors
 from kernel.jcs import canonical, sha256_hex
 from kernel.policy import Policy, load_policy
+from kernel.policy.matchers import glob_match
 from kernel.registry import Capability, Registry
-from kernel.rpc import K_CORE, KUI, Method, RpcServer
+from kernel.rpc import K_CORE, KUI, Connection, Method, RpcServer
 from kernel.workers import WorkerOutcome, run_worker
 
 KERNEL_VERSION = "0.1.0"
+_ACT_ID = re.compile(r"^act_[0-9A-HJKMNP-TV-Z]{26}$")
+_QUERY_KINDS = ("action", "approval_request", "approval_decision", "approval_expired", "standing_order", "system")
+
+
+def _core_view(apr: dict[str, Any]) -> dict[str, Any]:
+    """What K-CORE may see of a request: display-only, no nonce/hash (it can never decide, ARC-031)."""
+    return {k: v for k, v in apr.items() if k not in ("nonce", "payload_hash")}
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
 
 
 @dataclass(frozen=True)
@@ -65,6 +81,11 @@ class KernelPaths:
     def receipts(self) -> Path:
         return self.root / "data" / "receipts"
 
+    @property
+    def pending_dir(self) -> Path:
+        """Calls awaiting a decision, so a restart can re-present and still execute them (ARC-017, KER-T07)."""
+        return self.root / "data" / "pending"
+
 
 @dataclass
 class PendingCall:
@@ -74,6 +95,7 @@ class PendingCall:
     decision: Decision
     payload: dict[str, Any]
     payload_hash: str
+    undo_of: str | None = None
     done: asyncio.Future[dict[str, Any]] = field(default_factory=lambda: asyncio.get_running_loop().create_future())
 
 
@@ -86,6 +108,8 @@ class Kernel:
         monotonic: Callable[[], float] = time.monotonic,
         python_exe: str | None = None,
         run_probes: bool = True,
+        sweep_interval_s: float = 30.0,
+        verify_interval_s: float = 86400.0,
     ) -> None:
         self.paths = paths
         self.clock = clock
@@ -100,7 +124,10 @@ class Kernel:
         self._servers: list[asyncio.AbstractServer] = []
         self._core_tasks: set[asyncio.Task[None]] = set()
         self._ui_token: str | None = None
-        self.rpc = RpcServer(self._methods(), ui_token=lambda: self._ui_token)
+        self._bg: list[asyncio.Task[None]] = []
+        self.sweep_interval_s = sweep_interval_s
+        self.verify_interval_s = verify_interval_s
+        self.rpc = RpcServer(self._methods(), ui_token=lambda: self._ui_token, on_session=self._re_present)
 
     # --- startup self-test (spec/02 §3.2; installed-tree/uchg checks arrive with P0.3/P1) ----------------------
 
@@ -109,9 +136,16 @@ class Kernel:
         self.safe_mode_reasons.append(reason)
 
     async def start(self) -> None:
-        for d in (self.paths.run_dir, self.paths.policy_dir, self.paths.audit_db.parent, self.paths.receipts):
+        for d in (
+            self.paths.run_dir,
+            self.paths.policy_dir,
+            self.paths.audit_db.parent,
+            self.paths.receipts,
+            self.paths.pending_dir,
+        ):
             d.mkdir(parents=True, exist_ok=True)
         os.chmod(self.paths.run_dir, 0o700)
+        os.chmod(self.paths.pending_dir, 0o700)
         self.audit = AuditLog(self.paths.audit_db, clock=self.clock)
         verify = self.audit.verify()
         if not verify.ok:
@@ -122,6 +156,8 @@ class Kernel:
             self._enter_safe_mode("no valid policy; deny-all built-in policy active")
         self.registry = Registry.load(self.paths.capabilities)
         self.approvals = ApprovalManager(self.audit, self.clock)
+        await self.sweep()
+        self._restore_pending()
         self._write_profiles()
         self._ui_token = secrets.token_hex(32)
         fd = os.open(self.paths.ui_token, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -137,6 +173,24 @@ class Kernel:
             self.audit.append(
                 "system", {"event": "kernel.safe_mode", "ts": self.clock(), "reasons": self.safe_mode_reasons}
             )
+        self._bg.append(asyncio.create_task(self._maintenance()))
+
+    async def _maintenance(self) -> None:
+        """Expiry sweep every 30 s (spec/02 §5.4) and the periodic chain verify (KER-051)."""
+        loop = asyncio.get_running_loop()
+        last_verify = loop.time()
+        while True:
+            await asyncio.sleep(self.sweep_interval_s)
+            try:
+                await self.sweep()
+                if loop.time() - last_verify >= self.verify_interval_s:
+                    last_verify = loop.time()
+                    self.audit.verify()
+            except Exception as e:  # keep sweeping; the failure itself is recorded
+                with contextlib.suppress(Exception):
+                    self.audit.append(
+                        "system", {"event": "kernel.maintenance_error", "ts": self.clock(), "error": repr(e)[:300]}
+                    )
 
     def _write_profiles(self) -> None:
         try:
@@ -176,6 +230,8 @@ class Kernel:
                 self._enter_safe_mode(f"sandbox probe failed for {name}: {'; '.join(rep.failures)}")
 
     async def stop(self) -> None:
+        for t in self._bg:
+            t.cancel()
         for s in self._servers:
             s.close()
             with contextlib.suppress(Exception):
@@ -215,8 +271,12 @@ class Kernel:
             "policy.draft": Method(self._policy_draft, frozenset({K_CORE})),
             "approval.list_pending": Method(self._approval_list, frozenset({KUI})),
             "approval.respond": Method(self._approval_respond, frozenset({KUI})),  # never K-CORE (ARC-031)
+            "capability.undo": Method(self._undo, both),
+            "audit.query": Method(self._audit_query, both),
             "audit.get": Method(self._audit_get, both),
+            "audit.explain": Method(self._audit_explain, both),
             "audit.verify": Method(self._audit_verify, frozenset({KUI})),
+            "kernel.status": Method(self._status, frozenset({KUI})),
         }
 
     async def _hello(self, params: Any, conn: Any) -> dict[str, Any]:
@@ -264,6 +324,74 @@ class Kernel:
 
     async def _audit_verify(self, params: Any, conn: Any) -> dict[str, Any]:
         return self.audit.verify().to_dict()
+
+    async def _audit_query(self, params: Any, conn: Any) -> dict[str, Any]:
+        p = params if isinstance(params, dict) else {}
+        kind = p.get("kind", "action")
+        limit = p.get("limit", 50)
+        if kind not in _QUERY_KINDS or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise KernelError("schema.invalid", f"kind must be one of {_QUERY_KINDS}; 1 <= limit <= 500")
+        since, cap = p.get("since"), p.get("capability")
+        latest: dict[str, tuple[int, str, dict[str, Any]]] = {}
+        for r in self.audit.rows(kind):
+            first_ts = latest[r.id][1] if r.id in latest else r.ts
+            latest[r.id] = (r.seq, first_ts, r.record)  # action rows collapse to their newest state
+        out = []
+        for _seq, first_ts, rec in sorted(latest.values(), key=lambda t: t[0], reverse=True):
+            if isinstance(since, str) and first_ts < since:
+                continue
+            if isinstance(cap, str) and kind == "action":
+                cid = rec["capability"].split("@", 1)[0]
+                if not (glob_match(cap, cid) or cid == cap):
+                    continue
+            out.append(rec)
+            if len(out) >= limit:
+                break
+        return {"records": out}
+
+    async def _audit_explain(self, params: Any, conn: Any) -> dict[str, Any]:
+        """`face explain`: the action, its approval chain, standing order, receipt and undo (spec/12 §3.6)."""
+        aid = params.get("id") if isinstance(params, dict) else None
+        if not isinstance(aid, str) or not _ACT_ID.match(aid):
+            raise KernelError("schema.invalid", "id must be an act_ id")
+        actions = [r.record for r in self.audit.rows("action", aid)]
+        approvals = []
+        for r in self.audit.rows("approval_request"):
+            if r.record["subject"] == aid:
+                _req, terminal = self.audit.approval_state(r.id)
+                approvals.append(
+                    {
+                        "request": _core_view(r.record) if conn.channel == K_CORE else r.record,
+                        "outcome": {"kind": terminal.kind, "record": terminal.record} if terminal else None,
+                    }
+                )
+        found = bool(actions or approvals)
+        out: dict[str, Any] = {"id": aid, "found": found, "actions": actions, "approvals": approvals}
+        last = actions[-1] if actions else None
+        if last is not None:
+            out["context_refs"] = last.get("context_refs", [])
+            if last["approval"]["mode"] == "standing_order":
+                so = next((r.record for r in self.audit.rows("standing_order", last["approval"].get("ref"))), None)
+                out["standing_order"] = so
+            rid = last["result"].get("receipt")
+            out["receipt"] = self._load_receipt(rid) if rid else None
+            out["undone_by"] = self._undone_by(aid)
+        out["model_calls"] = []  # the model gateway (and its ModelCallRecords) lands in P0.6
+        return out
+
+    async def _status(self, params: Any, conn: Any) -> dict[str, Any]:
+        return {
+            "kernel_version": KERNEL_VERSION,
+            "safe_mode": self.safe_mode,
+            "safe_mode_reasons": self.safe_mode_reasons,
+            "audit_integrity_ok": self.audit.integrity_ok,
+            "policy_version": self.policy.version,
+            "policy_deny_all": self.policy.deny_all,
+            "pending_approvals": len(self.approvals.pending()),
+            "capabilities": len(self.registry.all()),
+            "registry_errors": self.registry.errors,
+            "probes": [{"profile": r.profile, "ok": r.ok, "failures": list(r.failures)} for r in self.probe_reports],
+        }
 
     # --- capability.execute -------------------------------------------------------------------------------------
 
@@ -323,6 +451,7 @@ class Kernel:
         result: dict[str, Any],
         *,
         completion: bool,
+        supersedes: str | None = None,
     ) -> dict[str, Any]:
         rec: dict[str, Any] = {
             "schema_version": 1,
@@ -342,7 +471,9 @@ class Kernel:
         }
         if decision.effective_risk:
             rec["effective_risk"] = decision.effective_risk
-        if completion:
+        if supersedes:
+            rec["supersedes"] = supersedes  # an undo points at the action it undoes (spec/01 §6)
+        elif completion:
             rec["supersedes"] = action_id
         self.audit.append("action", rec)
         return rec
@@ -354,6 +485,8 @@ class Kernel:
         cap: Capability | None,
         decision: Decision,
         approval: dict[str, Any] | None = None,
+        *,
+        supersedes: str | None = None,
     ) -> dict[str, Any]:
         code = decision.error_code or "policy.denied"
         self._record(
@@ -364,6 +497,7 @@ class Kernel:
             approval or {"mode": "none_denied"},
             {"status": "denied", "error_code": code},
             completion=False,
+            supersedes=supersedes,
         )
         err = KernelError(code, "; ".join(decision.reasons) or code, cause=action_id)
         return self._result({"status": "denied", "action_id": action_id, "error": err.to_object()})
@@ -374,10 +508,19 @@ class Kernel:
         return res
 
     async def _run(
-        self, action_id: str, req: dict[str, Any], cap: Capability, decision: Decision, approval: dict[str, Any]
+        self,
+        action_id: str,
+        req: dict[str, Any],
+        cap: Capability,
+        decision: Decision,
+        approval: dict[str, Any],
+        *,
+        supersedes: str | None = None,
     ) -> dict[str, Any]:
         dry = decision.outcome == "dry_run"
-        self._record(action_id, req, cap, decision, approval, {"status": "started"}, completion=False)
+        self._record(
+            action_id, req, cap, decision, approval, {"status": "started"}, completion=False, supersedes=supersedes
+        )
         out: WorkerOutcome = await run_worker(
             cap,
             args=req["args"],
@@ -405,7 +548,7 @@ class Kernel:
             result["receipt"] = receipt["id"]
         reasons = decision.reasons + (("output truncated at 1 MiB",) if out.truncated else ())
         decision = Decision(**{**decision.__dict__, "reasons": reasons})
-        self._record(action_id, req, cap, decision, approval, result, completion=True)
+        self._record(action_id, req, cap, decision, approval, result, completion=True, supersedes=supersedes)
         res: dict[str, Any] = {
             "status": result["status"],
             "action_id": action_id,
@@ -437,13 +580,203 @@ class Kernel:
             receipt["undo"] = out.undo
         if not fs.is_valid("receipt", receipt):
             receipt.pop("undo", None)
-        (self.paths.receipts / f"{receipt['id']}.json").write_bytes(canonical(receipt))
+        _write_private(self.paths.receipts / f"{receipt['id']}.json", canonical(receipt))
         return receipt
 
-    async def _ask(self, action_id: str, req: dict[str, Any], cap: Capability, decision: Decision) -> dict[str, Any]:
+    def _load_receipt(self, receipt_id: str) -> dict[str, Any] | None:
+        try:
+            receipt = json.loads((self.paths.receipts / f"{receipt_id}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return receipt if fs.is_valid("receipt", receipt) else None
+
+    # --- pending-call persistence and re-present (ARC-017, spec/02 §5.4) ----------------------------------------
+
+    def _save_pending(self, approval_id: str, saved: dict[str, Any]) -> None:
+        _write_private(self.paths.pending_dir / f"{approval_id}.json", canonical(saved))
+
+    def _drop_pending(self, approval_id: str) -> None:
+        (self.paths.pending_dir / f"{approval_id}.json").unlink(missing_ok=True)
+
+    def _unrestorable(self, approval_id: str, reason: str) -> None:
+        self.audit.append(
+            "system",
+            {"event": "approval.unrestorable", "ts": self.clock(), "approval_id": approval_id, "reason": reason},
+        )
+
+    def _restore_pending(self) -> None:
+        """Rebuild still-valid pending calls after a restart. The saved call must hash to the approved payload."""
+        live = {a["id"]: a for a in self.approvals.pending()}
+        for f in sorted(self.paths.pending_dir.glob("apr_*.json")):
+            if f.stem not in live:
+                f.unlink(missing_ok=True)  # decided or expired while we were down
+        for aid, apr in live.items():
+            try:
+                saved = json.loads((self.paths.pending_dir / f"{aid}.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self._unrestorable(aid, "no saved call; it can be decided but nothing will run")
+                continue
+            if saved.get("kind") == "standing_order":
+                if sha256_hex(saved["order"]) == apr["payload_hash"]:
+                    self._pending_orders[aid] = saved["order"]
+                else:
+                    self._unrestorable(aid, "saved standing order does not match the approved hash")
+                continue
+            req, undo_of = saved["req"], saved.get("undo_of")
+            if undo_of:
+                base = self.registry.get(req["capability"].removesuffix(".undo"))
+                cap = base.undo_view() if base else None
+            else:
+                cap = self.registry.get(req["capability"])
+            d = saved["decision"]
+            decision = Decision(**{**d, "reasons": tuple(d["reasons"])})
+            if cap is None:
+                self._unrestorable(aid, f"capability {req['capability']} is no longer loaded")
+                continue
+            payload = action_payload(cap, req, decision.effective_risk or cap.risk)
+            if sha256_hex(payload) != apr["payload_hash"]:
+                self._unrestorable(aid, "saved call does not match the approved payload hash")
+                continue
+            self._pending[aid] = PendingCall(
+                saved["action_id"], req, cap, decision, payload, apr["payload_hash"], undo_of=undo_of
+            )
+
+    async def _re_present(self, conn: Connection) -> None:
+        """Every new session (core attach, KUI hello) is re-notified of all still-valid requests."""
+        for apr in self.approvals.pending():
+            if conn.channel == KUI:
+                await conn.notify("approval.requested", apr)
+            else:
+                await conn.notify("approval.notify", _core_view(apr))
+
+    async def _announce(self, method_kui: str, method_core: str, params: dict[str, Any]) -> None:
+        await self.rpc.broadcast(KUI, method_kui, params)
+        await self.rpc.broadcast(K_CORE, method_core, _core_view(params))
+
+    async def sweep(self) -> list[str]:
+        """Expire overdue requests: `approval_expired` record, waiting call resolved as denied, notify."""
+        expired = self.approvals.expire_sweep()
+        for aid in expired:
+            await self._finish_expired(aid)
+        return expired
+
+    async def _finish_expired(self, approval_id: str) -> None:
+        self._drop_pending(approval_id)
+        self._pending_orders.pop(approval_id, None)
+        p = self._pending.pop(approval_id, None)
+        if p is not None:
+            d = p.decision
+            res = self._deny(
+                p.action_id,
+                p.req,
+                p.cap,
+                Decision(
+                    "deny",
+                    "none_denied",
+                    risk=d.risk,
+                    effective_risk=d.effective_risk,
+                    taint=d.taint,
+                    error_code="approval.expired",
+                    reasons=("approval expired without a decision",),
+                ),
+                supersedes=p.undo_of,
+            )
+            if not p.done.done():
+                p.done.set_result(res)
+        await self._announce("approval.expired", "approval.expired", {"approval_id": approval_id})
+
+    # --- capability.undo (CAP-020: same tier as the original, by receipt only) ----------------------------------
+
+    def _undone_by(self, action_id: str) -> str | None:
+        for r in self.audit.rows("action"):
+            rec = r.record
+            if (
+                rec.get("supersedes") == action_id
+                and rec["capability"].split("@", 1)[0].endswith(".undo")
+                and rec["result"]["status"] == "ok"
+            ):
+                return rec["id"]
+        return None
+
+    async def _undo(self, params: Any, conn: Any) -> dict[str, Any]:
+        p = params if isinstance(params, dict) else {}
+        aid = p.get("action_id")
+        if not isinstance(aid, str) or not _ACT_ID.match(aid):
+            raise KernelError("schema.invalid", "action_id must be an act_ id")
+
+        def unavailable(why: str) -> KernelError:
+            return KernelError("cap.undo_unavailable", why, user_message=f"I can't undo that: {why}.")
+
+        records = [r.record for r in self.audit.rows("action", aid)]
+        if not records:
+            raise KernelError("cap.not_found", f"no action {aid}")
+        done = records[-1]
+        receipt_id = done["result"].get("receipt")
+        if done["result"]["status"] != "ok" or not receipt_id:
+            raise unavailable("it has no receipt (nothing changed, or it was never undoable)")
+        if self._undone_by(aid):
+            raise unavailable("it was already undone")
+        if any(pc.undo_of == aid for pc in self._pending.values()):
+            raise unavailable("an undo for it is already waiting for approval")
+        receipt = self._load_receipt(receipt_id)
+        if receipt is None:
+            raise unavailable("its receipt is missing or unreadable")
+        undo = receipt.get("undo") or {}
+        if not undo.get("available"):
+            raise unavailable("the capability said this one cannot be undone")
+        if undo.get("expires_at") and undo["expires_at"] <= self.clock():
+            raise unavailable("the undo window has passed")
+        cap_id, _, version = done["capability"].partition("@")
+        base = self.registry.get(cap_id)
+        if base is None or base.version != version:
+            raise unavailable(f"{done['capability']} is not loaded (the undo archive, CAP-021, is not built yet)")
+        ucap = base.undo_view()
+        if ucap is None:
+            raise unavailable(f"{cap_id} has no undo.py")
+        tier = done.get("effective_risk") or done["risk"]
+        wait = p.get("wait", "none")
+        req = {
+            "schema_version": 1,
+            "capability": ucap.id,
+            "args": receipt["data"],
+            "why": f"Undo {aid} ({cap_id})",
+            # spec gap: Role has no value for a human-initiated (KUI) call; the approval record names the human.
+            "actor": {"role": "doer"},
+            "wait": wait if wait in ("none", "decision", "result") else "none",
+        }
+        new_id = fs.new_id("act")
+        if tier != "T0" and not self.audit.integrity_ok:
+            return self._deny(
+                new_id,
+                req,
+                ucap,
+                Decision(
+                    "deny", "none_denied", risk=tier, error_code="audit.integrity", reasons=("audit chain broken",)
+                ),
+                supersedes=aid,
+            )
+        reasons = (f"undo by receipt {receipt_id}",)
+        if tier == "T0":
+            decision = Decision("auto", "auto_t0", risk=tier, effective_risk=tier, reasons=reasons)
+            return await self._run(new_id, req, ucap, decision, {"mode": "auto_t0"}, supersedes=aid)
+        # Standing orders never cover undo: an undo of a T1/T2 action always asks a human.
+        decision = Decision("ask", "human", risk=tier, effective_risk=tier, reasons=reasons)
+        return await self._ask(new_id, req, ucap, decision, undo_of=aid)
+
+    async def _ask(
+        self,
+        action_id: str,
+        req: dict[str, Any],
+        cap: Capability,
+        decision: Decision,
+        *,
+        undo_of: str | None = None,
+    ) -> dict[str, Any]:
         eff = decision.effective_risk or cap.risk
         payload = action_payload(cap, req, eff)
         plain, public, facts = render_action(cap, eff)
+        if undo_of:
+            plain, public = (f"Undo: {plain}")[:600], (f"Undo: {public}")[:300]
         apr = self.approvals.create(
             kind="action",
             tier=eff,
@@ -455,8 +788,13 @@ class Kernel:
             facts=facts,
             high_attention=decision.high_attention or eff == "T2",
         )
-        pending = PendingCall(action_id, req, cap, decision, payload, apr["payload_hash"])
+        pending = PendingCall(action_id, req, cap, decision, payload, apr["payload_hash"], undo_of=undo_of)
         self._pending[apr["id"]] = pending
+        self._save_pending(
+            apr["id"],
+            {"kind": "action", "action_id": action_id, "req": req, "decision": decision.__dict__, "undo_of": undo_of},
+        )
+        await self._announce("approval.requested", "approval.notify", apr)
         res = {"status": "pending_approval", "action_id": action_id, "approval_id": apr["id"]}
         if decision.error_code == "policy.tainted_context":
             res["error"] = KernelError("policy.tainted_context", "external context: needs a human").to_object()
@@ -471,7 +809,16 @@ class Kernel:
     # --- approvals ---------------------------------------------------------------------------------------------
 
     async def _approval_respond(self, params: Any, conn: Any) -> dict[str, Any]:
-        request, decision = self.approvals.respond(params)
+        try:
+            request, decision = self.approvals.respond(params)
+        except KernelError as e:
+            if e.code == "approval.expired":
+                await self._finish_expired(params["approval_id"])
+            raise
+        self._drop_pending(request["id"])
+        await self._announce(
+            "approval.decided", "approval.decided", {"approval_id": request["id"], "decision": decision["decision"]}
+        )
         if request["kind"] == "action":
             return await self._decide_action(request, decision)
         if request["kind"] == "standing_order":
@@ -481,7 +828,7 @@ class Kernel:
     async def _decide_action(self, request: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
         pending = self._pending.pop(request["id"], None)
         if pending is None:
-            # Decision consumed, but the call is gone (e.g. kernel restarted; re-present lands in P0.3).
+            # Decision consumed, but the saved call could not be restored (an `approval.unrestorable` record says why).
             return {"approval_id": request["id"], "decision": decision["decision"], "executed": False}
         approval = {
             "mode": "human",
@@ -497,6 +844,7 @@ class Kernel:
                 pending.cap,
                 Decision("deny", "human", error_code="approval.hash_mismatch", reasons=("stored payload changed",)),
                 approval,
+                supersedes=pending.undo_of,
             )
         elif decision["decision"] != "approve":
             d = pending.decision
@@ -514,8 +862,9 @@ class Kernel:
                     reasons=(f"human: {decision['decision']}",),
                 ),
                 approval,
+                supersedes=pending.undo_of,
             )
-        elif not self.audit.integrity_ok or self.safe_mode:
+        elif not self.audit.integrity_ok or (self.safe_mode and pending.undo_of is None):
             code = "audit.integrity" if not self.audit.integrity_ok else "kernel.safe_mode"
             res = self._deny(
                 pending.action_id,
@@ -523,9 +872,12 @@ class Kernel:
                 pending.cap,
                 Decision("deny", "human", error_code=code, reasons=(code,)),
                 approval,
+                supersedes=pending.undo_of,
             )
         else:
-            res = await self._run(pending.action_id, pending.req, pending.cap, pending.decision, approval)
+            res = await self._run(
+                pending.action_id, pending.req, pending.cap, pending.decision, approval, supersedes=pending.undo_of
+            )
         if not pending.done.done():
             pending.done.set_result(res)
         return {"approval_id": request["id"], "decision": decision["decision"], "result": res}
@@ -572,6 +924,8 @@ class Kernel:
             high_attention=scope["tier_max"] == "T2",
         )
         self._pending_orders[apr["id"]] = order
+        self._save_pending(apr["id"], {"kind": "standing_order", "order": order})
+        await self._announce("approval.requested", "approval.notify", apr)
         return {"approval_id": apr["id"], "subject": order["id"], "payload_hash": apr["payload_hash"]}
 
     def _decide_standing_order(self, request: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:

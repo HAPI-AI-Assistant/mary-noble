@@ -27,6 +27,7 @@ class Capability:
     output_schema: dict[str, Any]
     _input: Draft202012Validator = field(repr=False, default=None)  # type: ignore[assignment]
     _output: Draft202012Validator = field(repr=False, default=None)  # type: ignore[assignment]
+    function: str = "run"
 
     def __post_init__(self) -> None:
         self._input = Draft202012Validator(self.input_schema)
@@ -76,7 +77,7 @@ class Capability:
 
     @property
     def in_probation(self) -> bool:
-        if self.origin != "generated":
+        if self.origin != "generated" or self.function == "undo":
             return False
         st = self.state()
         return not st.get("graduated_at") and int(st.get("uses_remaining", 1)) > 0
@@ -94,6 +95,13 @@ class Capability:
         tmp.write_text(json.dumps(st, sort_keys=True), encoding="utf-8")
         os.replace(tmp, self.state_path)
         return graduated
+
+    def undo_view(self) -> Capability | None:
+        """`<id>.undo` (CAP-020): same folder, sandbox and tier; runs undo.py with the receipt data as its input."""
+        if self.function != "run" or not self.manifest["reversible"] or not (self.root / "undo.py").is_file():
+            return None
+        manifest = {**self.manifest, "id": f"{self.id}.undo", "entrypoint": "undo.py", "supports_dry_run": False}
+        return Capability(manifest, self.root, {"type": "object"}, {"type": "object"}, function="undo")
 
     def describe(self) -> dict[str, Any]:
         return {

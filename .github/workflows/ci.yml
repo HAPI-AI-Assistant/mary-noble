@@ -28,5 +28,7 @@ jobs:
         run: python tools/check_spec.py
       - name: Schema drift (DAT-007)
         run: python tools/gen_schemas.py --check
+      - name: Approver panel (Swift unit tests)
+        run: swift test --package-path helpers/macos/approver
       - name: Tests
         run: pytest

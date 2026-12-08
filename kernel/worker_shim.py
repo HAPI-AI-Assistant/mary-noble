@@ -3,9 +3,10 @@
 Protocol (spec/07 §3.2): one `call` JSON line on stdin; `progress` lines then exactly one `result` or `error`
 line on stdout. Every line carries the call token so the kernel can check it matches the spawn (CAP-010).
 
-`run(ctx, args)` returns the output object (validated by the kernel against schema/output.json). Receipt data and
-the dry-run summary are reported through `ctx.receipt(...)` / `ctx.dry_run_summary(...)` **[ASSUMPTION: spec/07
-fixes the line format but not how run.py hands these to the shim]**.
+`run(ctx, args)` (or undo.py's `undo(ctx, receipt_data)`, CAP-020) returns the output (validated by the kernel
+against schema/output.json). Receipt data and the dry-run summary are reported through `ctx.receipt(...)` /
+`ctx.dry_run_summary(...)` **[ASSUMPTION: spec/07 fixes the line format
+but not how run.py hands these to the shim]**.
 """
 
 import asyncio
@@ -49,7 +50,8 @@ def main():
         spec = importlib.util.spec_from_file_location("capability_run", sys.argv[1])
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        output = asyncio.run(mod.run(ctx, call["args"]))
+        fn = getattr(mod, "undo" if call.get("fn") == "undo" else "run")
+        output = asyncio.run(fn(ctx, call["args"]))
     except Exception as e:  # report, never crash silently
         _emit(
             {

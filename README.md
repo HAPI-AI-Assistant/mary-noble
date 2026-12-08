@@ -44,6 +44,12 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 ```
 
 Kernel tests under `tests/kernel/` run real sandboxed workers via `/usr/bin/sandbox-exec` (macOS only; skipped elsewhere).
+
+`face` (installed by `pip install -e .`) is the KUI command-line client: `face status`, `face approvals`,
+`face approve|reject <apr_id>`, `face audit [verify]`, `face explain <act_id>`, `face undo <act_id>`,
+`face what-do-you-know --vault <path>`. Point it at a kernel with `--kernel-dir` or `FACE_KERNEL_DIR`.
+Commands from later packages (`wipe`, `secret`, `replay`, `reindex`, `audit purge`) say so and exit 2.
+The Zone 0 approver panel is a Swift package in `helpers/macos/approver/` (`swift test --package-path …`).
 Synthetic capabilities for them live in `tests/fixtures/capabilities/`. Tests marked `needs_real_mac` are xfailed on the VM.
 
 `kernel/face_schemas/{json,models}`, `core/schemas/` and `migrations/` are generated from `spec/01-data-model.md`; never edit them by hand.
