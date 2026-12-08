@@ -106,8 +106,11 @@ Profiles are generated at kernel start (or on policy change) from templates in t
 ;; "*" or "localhost" as hosts — literal IPs are rejected — and "localhost" matches ALL local
 ;; interface addresses (loopback + LAN), verified empirically. Strict loopback-only is not
 ;; expressible in SBPL. Accepted residual: core can reach LAN hosts, not the internet.
-;; [OPEN spec-conflict: the in-process cloud gateway (KER-070) cannot reach OpenRouter under
-;; this profile — gateway network topology needs an Adam decision, see spec-conflicts]
+;; [DECIDED 2026-12-08 by Adam: cloud egress moves OUT of the kernel core into a
+;; network-enabled gateway worker (binary network, Q23). Core never touches the internet.
+;; KER-070/071/072 semantics unchanged — the gateway remains the single choke point and
+;; audit writer; only its dispatch mechanism changes: kernel spawns a sandboxed worker
+;; carrying the request, worker does the TLS call, response returns over the worker pipe.]
 ;; everything else stays denied by (deny default)
 (allow network-outbound (remote ip "localhost:*"))
 ```
