@@ -22,7 +22,7 @@ Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next imple
 
 ## Blockers
 
-- No active verification blocker observed locally. PR #7 merged after green CI. P0.7 implementation is on PR #8; CI there has not yet reported at the time of this status write.
+- No active verification blocker. P0.8 voice service implemented and locally validated end-to-end with real models (Kokoro synthesis -> whisper transcription verbatim roundtrip through the wire protocol); PR #9 open, branch CI pending. Next: merge PR #9, then P0.9 Talker/Doer. User-visible next moment: the voice pick (voice id, mic mode, ack style) — now decidable because af_heart is proven working on this Mac.
 
 ## Open questions
 
@@ -33,6 +33,8 @@ Current: **Phase 0 implementation** — P0.1–P0.6 merged on GitHub. Next imple
 
 ## Recent decisions
 
+- 2026-12-08 — P0.7 MERGED (PR #8, 17:44) and main CI verified green: authenticated bus, deterministic Talker skeleton, K-CORE link, kernel supervision under core.sb, ARC-T05/T06 + SHL-T06 covered by tests, full suite 391 passed/1 skipped/2 xfailed. Known accepted limit: bus ring buffer is per-boot in-memory; durable replay is the P1 timeline DB. Next package: P0.8 voice service. Source: implementation agent.
+- 2026-12-08 — P0.8 IMPLEMENTED (PR #9, branch CI pending): voice/ child process (spawn-and-pass, spec/04 §4) with Kokoro TTS (af_heart, word timings), faster-whisper STT (int8 cpu base.en), 34-phrase pregenerated ack library (real wavs), core integration with text-only degraded fallback. Validated with real models on target hardware: synth->transcribe roundtrip verbatim. Full suite 410 passed/1 skipped/2 xfailed. Honest limits: wake word is a fail-safe stub (engine spike is Phase 5), no speaker playback yet (shell P0.10), voice supervision hardening is future kernel work. Disk pressure noted: ~1.6 GiB free after uv cache prune; huggingface cache ~600MB and growing. Source: implementation agent.
 - 2026-12-08 — P0.7 implementation checkpoint pushed as PR #8: authenticated loopback bus, deterministic core Talker skeleton, K-CORE link, and kernel supervision under `core.sb`. Local checks: ruff/spec/schema pass; targeted tests 7 passed; pre-template-sync full run 389 passed / 1 skipped / 2 xfailed with the one template-drift failure fixed and targeted-verified. PR #7 merged green before this. Source: implementation agent.
 - 2026-12-08 — Adam delegated git/code mechanics to the implementation agent: branching, pushing, PR repair, and merges may proceed without per-PR git confirmation. Scope limit: security/product/policy choices, TCC/secret custody, voice choice, standing orders, and other human gates remain Adam-owned. Source: chat, 2026-12-08.
 - 2026-12-08 — OpenRouter key provisioned locally in macOS Keychain as `ai.face.secrets.openrouter_api_key` (presence and `sk-or-v1-` prefix verified; value not copied into logs/chat). Xcode 27.2 is installed; local Swift test invocations need `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until `xcode-select` is switched system-wide. Source: local verification.

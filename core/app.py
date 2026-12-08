@@ -11,6 +11,8 @@ from typing import Any
 from core.bus import BusError, BusServer
 from core.kernel_link import KernelLink
 from core.schemas import new_id, now_ts, validate
+from core.voice_link import VoiceLink
+from voice.acklib import AckSelector
 
 ZERO_POLICY = "pol_00000000000000000000000000"
 
@@ -22,6 +24,7 @@ class Core:
         face_data: Path,
         kernel_link: KernelLink | None = None,
         dev_open_bus: bool = False,
+        voice_enabled: bool = True,
         bus_port: int = 8000,
     ):
         self.face_data = face_data
@@ -34,6 +37,7 @@ class Core:
         self._turn_lock = asyncio.Lock()
         self._health_task: asyncio.Task[None] | None = None
         self._turn_tasks: set[asyncio.Task[None]] = set()
+        self.ack_selector = AckSelector()
         self.kernel_hello: dict[str, Any] = {}
         self.bus = BusServer(
             token=token,
@@ -41,7 +45,10 @@ class Core:
             dev_open=dev_open_bus,
             hello=self._hello(),
             command_handler=self.handle_command,
+            binary_handler=self.handle_audio,
         )
+        self.voice = VoiceLink(face_data=face_data)
+        self.voice_enabled = voice_enabled
 
     def _hello(self) -> dict[str, Any]:
         return {
@@ -70,8 +77,16 @@ class Core:
                 self.bus.hello["schema_versions"] = schemas
             self._health_task = asyncio.create_task(self._health_loop(), name="core-health")
         await self.bus.start()
+        if self.voice_enabled:
+            try:
+                await self.voice.start()
+            except Exception as e:
+                # spec/04 §6: Kokoro/whisper missing or crashing ⇒ text-only mode, visibly degraded
+                self.voice.degraded_reason = str(e)[:300]
 
     async def stop(self) -> None:
+        if self.voice_enabled:
+            await self.voice.stop()
         if self._health_task is not None:
             self._health_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -89,6 +104,36 @@ class Core:
             )
             await asyncio.sleep(5.0)
 
+    async def handle_audio(self, raw: bytes) -> None:
+        """user.audio: one binary frame = one complete utterance blob (legacy webm/opus shape).
+
+        [ASSUMPTION] streaming chunk assembly/VAD endpointing is shell-side work (P0.10);
+        the wire shape matches the proven legacy browser path.
+        """
+        if not self.voice.available:
+            return  # text-only degraded mode: audio dropped, health shows why
+        text = await self.voice.transcribe(raw)
+        if not text.strip():
+            return
+        await self.bus.emit(
+            "voice.stt.transcript",
+            {"text": text, "input_mode": "voice"},
+            conv=self.conv_id,
+            trust="user",
+            sens="personal",
+        )
+        phrase = self.ack_selector.select("ack")
+        await self.bus.emit(
+            "voice.ack",
+            {"phrase_id": phrase["id"], "mood": phrase["mood"]},
+            conv=self.conv_id,
+            trust="own_memory",
+            sens="public",
+        )
+        task = asyncio.create_task(self._respond(text.strip(), "user.audio"), name="core-voice-turn")
+        self._turn_tasks.add(task)
+        task.add_done_callback(self._turn_tasks.discard)
+
     async def handle_command(self, cmd: dict[str, Any]) -> None:
         name = cmd["name"]
         if name == "user.text":
@@ -96,6 +141,17 @@ class Core:
             text = data.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise BusError("core.invalid_command", "user.text requires data.text")
+            # VOI-013: the pregenerated ack is emitted before any model/work processing —
+            # first sound depends only on the library, never on inference latency.
+            phrase = self.ack_selector.select("ack")
+            await self.bus.emit(
+                "voice.ack",
+                {"phrase_id": phrase["id"], "mood": phrase["mood"]},
+                conv=self.conv_id,
+                cause=cmd["id"],
+                trust="own_memory",
+                sens="public",
+            )
             task = asyncio.create_task(self._respond(text.strip(), cmd["id"]), name="core-trivial-talker")
             self._turn_tasks.add(task)
             task.add_done_callback(self._turn_tasks.discard)
@@ -103,6 +159,29 @@ class Core:
         if name in {"ui.hud.outcome", "suggestion.accepted", "suggestion.dismissed"}:
             return  # accepted for forward-compatible shell clients; semantics arrive with their owners
         raise BusError("core.unimplemented_command", f"{name} is declared but not implemented in P0.7", retryable=False)
+
+    async def _speak(self, text: str, meta: dict[str, Any]) -> None:
+        """Synthesize and stream TTS when voice is up; silently skip in text-only degraded mode."""
+        if not self.voice.available:
+            return
+        try:
+            sentences = await self.voice.synthesize(text)
+        except Exception as e:
+            self.voice.degraded_reason = str(e)[:300]
+            return
+        for i, sentence in enumerate(sentences):
+            await self.bus.emit(
+                "voice.tts.audio",
+                {
+                    "wav_b64": sentence["wav_b64"],
+                    "words": sentence["words"],
+                    "wtimes": sentence["wtimes"],
+                    "wdurations": sentence["wdurations"],
+                    "sentence_index": i,
+                },
+                **meta,
+            )
+        await self.bus.emit("voice.tts.done", {"sentences": len(sentences)}, **meta)
 
     async def _respond(self, text: str, cause: str) -> None:
         async with self._turn_lock:
@@ -134,6 +213,7 @@ class Core:
             validate("turn_output", output)
             await self.bus.emit("turn.thought", {"text": output["thought"]}, **meta)
             await self.bus.emit("turn.say", {"text": output["say"]}, **meta)
+            await self._speak(output["say"], meta)
             await self.bus.emit("turn.mood", {"mood": output["mood"]}, **meta)
             for uncertainty in output["uncertainty"]:
                 await self.bus.emit("turn.uncertainty", uncertainty, **meta)

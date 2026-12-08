@@ -132,7 +132,7 @@ def test_core_trivial_talker_path(tmp_path):
         run_dir.mkdir()
         token = "abc123"
         (run_dir / "bus.token").write_text(token)
-        core = Core(face_data=tmp_path, bus_port=0)
+        core = Core(face_data=tmp_path, bus_port=0, voice_enabled=False)
         await core.start()
         try:
             uri = f"ws://127.0.0.1:{core.bus.port}/bus"

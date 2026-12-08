@@ -30,53 +30,74 @@ OVERFLOW_CLOSE = 4008
 
 EVENT_TOPICS = frozenset(
     {
+        # spec/00 §7.1 system
         "system.hello",
-        "system.error",
+        "system.health",
         "system.redaction",
-        "voice.stt.partial",
+        "system.shutdown",
+        # spec/00 §7.2 conversation and voice (S→C side; user.barge_in is both directions)
+        "user.barge_in",
+        "user.wake",
         "voice.stt.transcript",
+        "voice.ack",
         "voice.tts.audio",
+        "voice.tts.done",
+        "voice.mic",
         "turn.started",
-        "turn.thought",
         "turn.say",
-        "turn.write",
         "turn.mood",
-        "turn.character",
+        "turn.thought",
         "turn.uncertainty",
-        "turn.undo",
         "turn.completed",
         "turn.failed",
-        "approval.requested",
-        "approval.resolved",
         "status.state",
-        "status.mood",
-        "status.character",
-        "status.face",
-        "sense.screen",
-        "sense.system",
-        "sense.calendar",
-        "sense.reminder",
-        "sense.clipboard",
-        "sense.note",
-        "memory.retrieval",
-        "memory.tombstone",
-        "memory.vacuum",
-        "suggestion.shown",
-        "suggestion.expired",
+        # spec/00 §7.3 tasks and actions
+        "task.created",
+        "task.progress",
+        "task.completed",
+        "task.failed",
+        "task.cancelled",
+        "action.proposed",
+        "action.result",
+        "action.undone",
+        # spec/00 §7.4 approvals and policy
+        "approval.requested",
+        "approval.decided",
+        "approval.expired",
+        "policy.draft",
+        "policy.changed",
+        # spec/00 §7.5 senses, memory, proactivity
+        "sense.indicator",
+        "sense.context",
+        "memory.written",
+        "memory.deleted",
+        "suggestion.created",
+        "suggestion.accepted",
+        "suggestion.dismissed",
         "proactive.speak",
+        # spec/00 §7.6 workshop and self-edit
+        "workshop.proposal.created",
+        "workshop.proposal.stage",
+        "workshop.proposal.review",
+        "workshop.proposal.decided",
+        "selfedit.merged",
+        "selfedit.rolledback",
+        "selfedit.digest",
+        # spec/00 §7.7 UI control
+        "ui.hud.command",
+        "ui.hud.outcome",
+        "ui.panel.note",
     }
 )
 
 COMMAND_NAMES = frozenset(
     {
+        # spec/00 §7 C→S directions: sync (ARC-025) plus the client-side commands.
         "sync",
         "user.text",
         "user.audio",
-        "user.screen",
-        "ui.hud.spaces_shown",
-        "ui.hud.spaces_dismissed",
-        "ui.hud.fullscreen_shown",
-        "ui.hud.fullscreen_dismissed",
+        "user.barge_in",
+        "user.cancel",
         "ui.hud.outcome",
         "suggestion.accepted",
         "suggestion.dismissed",
@@ -118,6 +139,7 @@ class BusServer:
         dev_open: bool = False,
         hello: dict[str, Any] | None = None,
         command_handler: CommandHandler | None = None,
+        binary_handler: CommandHandler | None = None,
     ):
         if dev_open and host not in {"127.0.0.1", "localhost", "::1"}:
             raise ValueError("dev-open bus is loopback-only")
@@ -125,6 +147,7 @@ class BusServer:
         self.allowed_origins = allowed_origins or {f"http://{host}:{port}"}
         self.hello = hello or {}
         self.command_handler = command_handler or self._no_command_handler
+        self.binary_handler = binary_handler
         self._server: Server | None = None
         self._clients: set[Client] = set()
         self._ring: deque[tuple[float, dict[str, Any]]] = deque(maxlen=RING_SIZE)
@@ -267,7 +290,15 @@ class BusServer:
 
     async def _message(self, client: Client, raw: str | bytes) -> None:
         if isinstance(raw, bytes):
-            await self._close_client(client, 1003, "binary audio is not implemented in P0.7")
+            if self.binary_handler is None:
+                await self._close_client(client, 1003, "binary audio not accepted")
+                return
+            try:
+                await self.binary_handler(raw)
+            except Exception as e:
+                log.exception("binary audio handling failed")
+                with contextlib.suppress(Exception):
+                    await self.emit("system.redaction", {"count": 0, "source": f"user.audio error: {type(e).__name__}"})
             return
         try:
             msg = json.loads(raw)
