@@ -185,7 +185,13 @@ def test_voi_t04_cancel_mid_task_result_never_spoken(tmp_path):
         await core.start()
         try:
             async with await connect_client(core) as ws:
-                cmd = {"v": 1, "kind": "command", "id": new_id("cmd"), "name": "user.text", "data": {"text": "long task"}}
+                cmd = {
+                    "v": 1,
+                    "kind": "command",
+                    "id": new_id("cmd"),
+                    "name": "user.text",
+                    "data": {"text": "long task"},
+                }
                 await ws.send(json.dumps(cmd))
                 # wait for task.created then cancel
                 for _ in range(30):
