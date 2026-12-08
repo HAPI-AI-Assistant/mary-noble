@@ -10,10 +10,10 @@ permissions:
 
 jobs:
   test:
-    # macos-15 arm64 jobs are currently starvation-prone (runner never acquires, cancelled
-    # after ~15 min with zero steps; actions/runner-images#15291). xcode-27 is the closest
-    # public image to Adam's macOS 27 / Xcode 27 target.
-    runs-on: xcode-27
+    # macOS arm64 jobs are currently starvation-prone (runner never acquires, cancelled
+    # after ~15 min with zero steps; actions/runner-images#15291). Use Intel as the CI smoke
+    # image; Adam's arm64 Mac remains the target-architecture verification surface.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       # setup-python ships python-build-standalone, which compiles sqlite3 WITHOUT
@@ -22,8 +22,9 @@ jobs:
       - name: Python (Homebrew — has sqlite load_extension)
         run: |
           brew install python@3.12
-          echo "/opt/homebrew/opt/python@3.12/libexec/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/opt/python@3.12/bin" >> "$GITHUB_PATH"
+          py_prefix="$(brew --prefix python@3.12)"
+          echo "$py_prefix/libexec/bin" >> "$GITHUB_PATH"
+          echo "$py_prefix/bin" >> "$GITHUB_PATH"
       - name: Install
         run: |
           python -m venv .venv
