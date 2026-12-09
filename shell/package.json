@@ -1,0 +1,21 @@
+{
+  "name": "mary-noble-shell",
+  "productName": "FACE HUD",
+  "version": "0.10.0",
+  "description": "Mary Noble FACE shell — Electron HUD on the authenticated core bus",
+  "main": "main.js",
+  "scripts": {
+    "start": "env -u ELECTRON_RUN_AS_NODE electron .",
+    "test": "node hudControl.test.js && node --test test/*.test.mjs",
+    "test:hud": "node hudControl.test.js"
+  },
+  "devDependencies": {
+    "electron": "42.11.16"
+  },
+  "build": {
+    "appId": "ai.face.hud",
+    "mac": {
+      "category": "public.app-category.utilities"
+    }
+  }
+}

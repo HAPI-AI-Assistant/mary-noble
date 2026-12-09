@@ -11,9 +11,13 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from websockets.asyncio.server import Server, ServerConnection, serve
+from websockets.datastructures import Headers
+from websockets.http11 import Response
 
 from core.schemas import new_id, now_ts, validate
 
@@ -140,6 +144,7 @@ class BusServer:
         hello: dict[str, Any] | None = None,
         command_handler: CommandHandler | None = None,
         binary_handler: CommandHandler | None = None,
+        static_root: Path | None = None,
     ):
         if dev_open and host not in {"127.0.0.1", "localhost", "::1"}:
             raise ValueError("dev-open bus is loopback-only")
@@ -148,6 +153,7 @@ class BusServer:
         self.hello = hello or {}
         self.command_handler = command_handler or self._no_command_handler
         self.binary_handler = binary_handler
+        self.static_root = static_root.resolve() if static_root is not None else None
         self._server: Server | None = None
         self._clients: set[Client] = set()
         self._ring: deque[tuple[float, dict[str, Any]]] = deque(maxlen=RING_SIZE)
@@ -178,10 +184,11 @@ class BusServer:
             await self._server.wait_closed()
 
     def _authorize(self, conn: ServerConnection, request) -> object | None:
-        if request.path != "/bus":
-            return conn.respond(404, "not found\n")
+        if urlsplit(request.path).path != "/bus":
+            return self._static_response(request)
         origin = request.headers.get("Origin")
-        if origin is not None and origin not in self.allowed_origins:
+        own_origin = f"http://{self.host}:{self.port}"
+        if origin is not None and origin not in self.allowed_origins and origin != own_origin:
             return conn.respond(403, "foreign origin\n")
         offered = [p.strip() for p in (request.headers.get("Sec-WebSocket-Protocol") or "").split(",")]
         if PROTOCOL not in offered:
@@ -191,6 +198,58 @@ class BusServer:
             if not any(hmac.compare_digest(t, self.token) for t in tokens):
                 return conn.respond(403, "bad bus token\n")
         return None
+
+    def _static_response(self, request) -> Response:
+        """Local shell static assets on the bus origin (ARC-022, spec/00 §6.3).
+
+        This is deliberately tiny: no directory listing, no hidden files, no symlink escape,
+        fixed content types, no-cache and a local-only CSP. The bus remains the only dynamic
+        surface; these bytes are exactly the reviewed files under shell/renderer.
+        """
+        if self.static_root is None:
+            return Response(404, "Not Found", Headers(), b"not found\n")
+        target = urlsplit(request.path).path
+        if target == "/healthz":
+            body = b'{"ok":true}\n'
+            headers = Headers()
+            headers["Content-Type"] = "application/json"
+            headers["Cache-Control"] = "no-cache"
+            headers["Content-Length"] = str(len(body))
+            return Response(200, "OK", headers, body)
+        if target in {"", "/"}:
+            target = "/index.html"
+        rel = unquote(target.lstrip("/"))
+        candidate = (self.static_root / rel).resolve()
+        try:
+            candidate.relative_to(self.static_root)
+        except ValueError:
+            return Response(403, "Forbidden", Headers(), b"forbidden\n")
+        types = {
+            ".html": "text/html; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".js": "text/javascript; charset=utf-8",
+            ".mjs": "text/javascript; charset=utf-8",
+            ".json": "application/json",
+            ".png": "image/png",
+            ".wav": "audio/wav",
+            ".glb": "model/gltf-binary",
+        }
+        if candidate.name.startswith(".") or not candidate.is_file() or candidate.suffix not in types:
+            return Response(404, "Not Found", Headers(), b"not found\n")
+        body = candidate.read_bytes()
+        headers = Headers()
+        headers["Content-Type"] = types[candidate.suffix]
+        headers["Cache-Control"] = "no-cache"
+        headers["Content-Length"] = str(len(body))
+        headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+            "media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; "
+            "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        )
+        headers["X-Content-Type-Options"] = "nosniff"
+        if getattr(request, "method", "GET") == "HEAD":
+            body = b""
+        return Response(200, "OK", headers, body)
 
     async def _connection(self, ws: ServerConnection) -> None:
         client = Client(ws)

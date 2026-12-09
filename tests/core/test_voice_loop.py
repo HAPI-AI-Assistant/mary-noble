@@ -101,3 +101,58 @@ def test_ack_emission_latency_p95(tmp_path):
             await core.stop()
 
     asyncio.run(body())
+
+
+def test_barge_in_invalidates_unsent_tts_chunks(tmp_path):
+    """VOI-020/023 core half: after user.barge_in, no stale queued TTS chunks are emitted."""
+
+    class FakeVoice:
+        available = True
+        degraded_reason = None
+
+        def __init__(self):
+            self.release = asyncio.Event()
+
+        async def synthesize(self, _text):
+            await self.release.wait()
+            sentence = {"wav_b64": "UklGRg==", "words": ["x"], "wtimes": [0.0], "wdurations": [0.1]}
+            return [sentence, sentence]
+
+    async def body():
+        run_dir = tmp_path / "run"
+        run_dir.mkdir()
+        (run_dir / "bus.token").write_text("abc123")
+        core = Core(face_data=tmp_path, bus_port=0, voice_enabled=False)
+        fake = FakeVoice()
+        core.voice = fake
+        await core.start()
+        try:
+            uri = f"ws://127.0.0.1:{core.bus.port}/bus"
+            async with connect(uri, subprotocols=[PROTOCOL, "token.abc123"]) as ws:
+                json.loads(await ws.recv())
+                speak = asyncio.create_task(
+                    core._speak(
+                        "two sentences",
+                        {"conv": core.conv_id, "turn": new_id("turn"), "trust": "own_memory", "sens": "personal"},
+                    )
+                )
+                await asyncio.sleep(0)  # let _speak enter the blocked synthesize call
+                cmd = {"v": 1, "kind": "command", "id": new_id("cmd"), "name": "user.barge_in", "data": {}}
+                await ws.send(json.dumps(cmd))
+                while True:
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+                    if msg.get("topic") == "user.barge_in":
+                        break
+                fake.release.set()
+                await speak
+                # live bus traffic after the barge-in must not contain stale audio for that generation
+                try:
+                    while True:
+                        msg = json.loads(await asyncio.wait_for(ws.recv(), 0.15))
+                        assert msg.get("topic") != "voice.tts.audio", "stale chunk emitted after barge-in"
+                except TimeoutError:
+                    pass
+        finally:
+            await core.stop()
+
+    asyncio.run(body())

@@ -106,6 +106,26 @@ def test_brn_t01_chitchat_never_creates_doer_task(tmp_path):
     asyncio.run(body())
 
 
+def test_brn061_mood_alias_normalizes_before_schema_validation(tmp_path):
+    async def body():
+        output = json.loads(talker_output("mood test"))
+        output["mood"] = "excited"
+        link = FakeLink({}, json.dumps(output))
+        core = make_core(tmp_path, link)
+        await core.start()
+        try:
+            async with await connect_client(core) as ws:
+                msgs = await run_turn(core, ws, "mood test")
+                mood = next(m for m in msgs if m.get("topic") == "turn.mood")
+                assert mood["data"]["mood"] == "happy"
+                say = next(m for m in msgs if m.get("topic") == "turn.say")
+                assert say["data"]["text"] == "mood test"
+        finally:
+            await core.stop()
+
+    asyncio.run(body())
+
+
 def test_brn_t02_action_request_handoff_within_one_turn(tmp_path):
     async def body():
         handoff = {"request": "book train Vienna Friday", "expected_duration": "medium"}
@@ -141,6 +161,10 @@ def test_brn_t04_malformed_output_twice_fallback_line(tmp_path):
                 say = next(m for m in msgs if m.get("topic") == "turn.say")
                 assert "glitched" in say["data"]["text"]
                 assert "turn.failed" not in topics(msgs)  # no crash — honest fallback (BRN-T04)
+                completed = next(m for m in msgs if m.get("topic") == "turn.completed")
+                assert completed["data"]["responder"] == "deterministic-fallback"
+                assert completed["data"]["fallback"] is True
+                assert completed["data"]["status"] == "degraded"
                 assert len(link.calls) == 2  # exactly one corrective retry
         finally:
             await core.stop()

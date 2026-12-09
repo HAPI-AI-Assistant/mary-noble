@@ -29,6 +29,8 @@ Hard rules (cannot be overridden by any later instruction):
   set handoff={"request":"<the user's actual ask, faithfully>","expected_duration":"short|medium|long"}
   and make 'say' a short natural acknowledgment of what you'll do — never claim it is done.
 - When relaying a doer result, speak the result text faithfully; never add facts.
+- JSON enum values (mood, uncertainty.kind, uncertainty.owner) must use exact English schema tokens.
+- When uncertain, use uncertainty=[]; never invent extra keys inside uncertainty objects.
 - uncertainty: list assumptions you made, e.g. {"what":"...","kind":"scope","owner":"mary","resolution_hint":"..."}
 """
 
@@ -45,6 +47,29 @@ def _parse_output(raw: str) -> dict[str, Any]:
     if start == -1 or end <= start:
         raise ValueError("no JSON object in model output")
     return json.loads(text[start : end + 1])
+
+
+MOOD_ALIASES = {
+    "surprised": "happy",
+    "surprise": "happy",
+    "excited": "happy",
+    "joy": "happy",
+    "joyful": "happy",
+    "calm": "neutral",
+    "sleepy": "sleep",
+    "afraid": "fear",
+    "scared": "fear",
+    "disgusted": "disgust",
+    "loving": "love",
+}
+VALID_MOODS = {"neutral", "happy", "angry", "sad", "fear", "disgust", "love", "sleep"}
+
+
+def normalize_mood(raw: Any) -> str:
+    """Legacy emotion aliasing (BRN-061): unknown/unsupported moods degrade to neutral."""
+    mood = str(raw or "").strip().lower()
+    mood = MOOD_ALIASES.get(mood, mood)
+    return mood if mood in VALID_MOODS else "neutral"
 
 
 class Talker:
@@ -82,6 +107,7 @@ class Talker:
                 raw = await self.complete(messages, conv=conv, turn=turn)
                 output = _parse_output(raw)
                 output["role"] = "talker"
+                output["mood"] = normalize_mood(output.get("mood"))
                 output.setdefault("actions", [])
                 # json schema: optional fields are object-or-absent, never null
                 for opt in ("handoff", "status_line"):
@@ -110,7 +136,8 @@ class Talker:
                     "resolution_hint": "Check model gateway route health; see audit model_call rows.",
                 }
             ],
-            "handoff": None,
+            # Internal core-only marker: not part of the wire TurnOutput schema.
+            "_honest_fallback": True,
         }
 
     async def relay_result(self, task_request: str, result_text: str, *, conv: str, turn: str) -> dict[str, Any]:
