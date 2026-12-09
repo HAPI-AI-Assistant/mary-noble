@@ -167,6 +167,30 @@ def test_ker_t05_narrow_t2_order_executes_auto():
     run(body())
 
 
+def test_kui_may_draft_standing_order_but_t3_decision_still_gates():
+    """CLI/KUI is a full user channel (spec/02 §5.2): proposing an order is inert,
+    the T3 approval decision remains the only gate."""
+
+    async def body():
+        async with booted() as b:
+            created = await b.ui.call(
+                "policy.draft",
+                standing_order_draft(
+                    ["notes.fixture_append"], constraints=[{"pointer": "/folder", "op": "eq", "value": "Inbox"}]
+                ),
+            )
+            assert b.kernel.audit.active_standing_orders() == []  # draft alone changes nothing
+            req = await b.pending(created["approval_id"])
+            assert req["tier"] == "T3" and "hud" not in req["channels_allowed"]
+            assert (await b.approve(created["approval_id"]))["active"] is True
+            res = await b.execute("notes.fixture_append", {"folder": "Inbox", "text": "synthetic"})
+            assert res["status"] == "ok"
+            rec = b.kernel.audit.get(res["action_id"])[-1].record
+            assert rec["approval"] == {"mode": "standing_order", "ref": created["subject"]}
+
+    run(body())
+
+
 def test_ker_t05_probation_capability_never_uses_standing_orders():
     async def body():
         async with booted() as b:

@@ -72,3 +72,19 @@ test("P0.11 structural: HUD outcomes are correlated and action truth is visible"
   assert.match(app, /case "action\.proposed"/);
   assert.match(app, /case "action\.result"/);
 });
+
+test("P0.11-hotfix: compact mode surfaces approval cards as a clickable floating panel", () => {
+  const css = read("renderer/styles.css");
+  const html = read("renderer/index.html");
+  assert.doesNotMatch(css, /body\.compact #backdrop, body\.compact #brand, body\.compact #hud/, "#hud is no longer hidden wholesale in compact mode");
+  assert.match(css, /body\.compact #hud \.panel\[data-tag="APPROVALS"\]:has\(\.approval\)[^{]*\{[^}]*position: fixed/, "pending approvals float above the input bar in compact mode");
+  assert.match(css, /body\.compact \.approval, body\.compact \.approval \* \{ -webkit-app-region: no-drag/, "approval buttons stay clickable instead of dragging the window");
+  assert.match(html, /data-tag="APPROVALS"/);
+});
+
+test("P0.11-hotfix: bus link-state indicator is wired and offline state restores on reconnect", () => {
+  const app = read("renderer/app.mjs");
+  assert.match(app, /linkEl\) linkEl\.textContent = "online"/, "link-state is updated on connect");
+  assert.match(app, /preOfflineStatus = indicators\.status/, "pre-offline status is remembered");
+  assert.match(app, /setState\(preOfflineStatus \|\| "idle"\)/, "status readout recovers after reconnect");
+});

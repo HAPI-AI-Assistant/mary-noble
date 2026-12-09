@@ -154,12 +154,21 @@ function activate() {
   win.webContents.focus();
 }
 
+let dockRestored = false;
 function assertSpaceFlags() {
   if (!win || win.isDestroyed()) return;
-  win.setAlwaysOnTop(true, "screen-saver");
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  // visibleOnFullScreen flips the process to accessory/UIElement; restore focusability.
-  app.dock?.show();
+  // Re-applying these every 5s churns macOS activation (the window or its parent
+  // terminal steals focus mid-typing), so only touch what is actually wrong.
+  if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, "screen-saver");
+  if (typeof win.isVisibleOnAllWorkspaces !== "function" || !win.isVisibleOnAllWorkspaces()) {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // visibleOnFullScreen flips the process to accessory/UIElement; restore focusability once.
+    dockRestored = false;
+  }
+  if (!dockRestored) {
+    app.dock?.show();
+    dockRestored = true;
+  }
 }
 
 function createWindow() {

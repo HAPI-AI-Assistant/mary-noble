@@ -69,7 +69,12 @@ button:disabled { opacity: .35; cursor: default; }
 #dragstrip { display: none; }
 body.shell:not(.compact) #collapse { display: block; position: fixed; top: 10px; right: 316px; z-index: 25; padding: 4px 10px; }
 html:has(body.compact), body.compact { background: transparent; }
-body.compact #backdrop, body.compact #brand, body.compact #hud, body.compact #send { display: none; }
+body.compact #backdrop, body.compact #brand, body.compact #send { display: none; }
+body.compact #hud { display: block; position: static; width: auto; padding: 0; background: none; border: none; overflow: visible; backdrop-filter: none; }
+body.compact #hud .panel { display: none; }
+body.compact #hud .panel[data-tag="APPROVALS"]:has(.approval) { display: block; position: fixed; left: 20px; right: 20px; bottom: 54px; z-index: 30;
+  max-height: 168px; overflow-y: auto; background: rgba(4,5,10,.96); box-shadow: 0 0 14px var(--secondary); }
+body.compact .approval, body.compact .approval * { -webkit-app-region: no-drag; }
 body.compact #cbar { display: flex; position: fixed; top: 8px; left: 20px; right: 20px; z-index: 24; align-items: center; gap: 7px; -webkit-app-region: drag; }
 body.compact #cdot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 8px var(--primary); }
 body.compact #callsign { font-size: 10px; letter-spacing: 3px; color: var(--primary); text-shadow: 0 0 8px var(--primary); flex: 1; }
