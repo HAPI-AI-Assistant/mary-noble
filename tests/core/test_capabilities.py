@@ -230,3 +230,88 @@ def test_hud_shell_rejection_is_not_reported_as_action_ok(tmp_path):
             await core.stop()
 
     asyncio.run(body())
+
+
+def test_model_plan_wins_before_deterministic_fallback(tmp_path):
+    class ModelPlanningLink(CapabilityFakeLink):
+        async def call(self, method, params=None, timeout=10.0):
+            params = params or {}
+            if method == "model.complete" and params.get("role") == "doer":
+                return {
+                    "content": json.dumps(
+                        {
+                            "schema_version": 1,
+                            "role": "doer",
+                            "say": "Planned.",
+                            "mood": "neutral",
+                            "thought": "fake doer plan",
+                            "actions": [
+                                {"capability": "shell.echo", "args": {"text": "model planned"}, "why": "explicit echo"}
+                            ],
+                            "uncertainty": [],
+                            "status_line": "planned",
+                        }
+                    ),
+                    "usage": {},
+                    "route": "work",
+                    "model": "fake",
+                }
+            return await super().call(method, params, timeout)
+
+    async def body():
+        link = ModelPlanningLink("echo fallback text")
+        core = make_core(tmp_path, link)
+        await core.start()
+        try:
+            async with await connect_client(core) as ws:
+                await send_user_text(ws, "echo fallback text")
+                for _ in range(60):
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), 4))
+                    if msg.get("topic") == "task.completed":
+                        break
+                assert link.executed[0]["args"] == {"text": "model planned"}
+        finally:
+            await core.stop()
+
+    asyncio.run(body())
+
+
+def test_doer_model_gets_one_corrective_retry_after_invalid_output():
+    class RetryLink:
+        def __init__(self):
+            self.model_calls = 0
+
+        async def call(self, method, params=None, timeout=10.0):
+            if method == "capability.list":
+                return {"capabilities": [{"id": "shell.echo", "risk": "T0", "summary": "Echo diagnostic"}]}
+            if method == "model.complete":
+                self.model_calls += 1
+                if self.model_calls == 1:
+                    return {"content": "not json"}
+                return {
+                    "content": json.dumps(
+                        {
+                            "schema_version": 1,
+                            "role": "doer",
+                            "say": "Planned.",
+                            "mood": "neutral",
+                            "thought": "corrected",
+                            "actions": [
+                                {"capability": "shell.echo", "args": {"text": "retry works"}, "why": "explicit echo"}
+                            ],
+                            "uncertainty": [],
+                        }
+                    )
+                }
+            return {}
+
+    async def body():
+        from core.roles.doer_planner import DoerPlanner
+
+        link = RetryLink()
+        plan = await DoerPlanner(link).plan("echo retry works", conv="conv", turn="turn")
+        assert link.model_calls == 2
+        assert plan["_planner"] == "model"
+        assert plan["actions"][0]["args"] == {"text": "retry works"}
+
+    asyncio.run(body())

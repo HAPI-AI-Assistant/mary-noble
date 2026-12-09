@@ -1,8 +1,8 @@
 """Doer planning (spec/03 §3.3): choose capability calls, never execute them directly.
 
-P0.11 keeps the catalogue tiny (shell.echo/shell.hud). Exact explicit grammar for
-those two diagnostic capabilities wins deterministically; the model planner is only
-consulted when no exact grammar matches.
+P0.11 keeps the catalogue tiny (shell.echo/shell.hud). The model planner is tried
+first; exact explicit grammar for those two diagnostic capabilities is only a
+clearly-labelled degraded fallback when the model produces no valid action plan.
 """
 
 from __future__ import annotations
@@ -111,9 +111,6 @@ class DoerPlanner:
         heuristic = deterministic_actions(request, known)
         if not known:
             return self._offline_plan(request)
-        if heuristic:
-            # Exact explicit grammar wins over model improvisation for these two smoke capabilities.
-            return self._heuristic_plan(request, heuristic)
         catalog_text = "\n".join(
             f"- {c['id']} ({c['risk']}): {c['summary']}" for c in sorted(catalog.values(), key=lambda x: x["id"])
         )
@@ -121,22 +118,39 @@ class DoerPlanner:
             {"role": "system", "content": CONTRACT + "\nCapability catalogue:\n" + catalog_text},
             {"role": "user", "content": request},
         ]
-        try:
-            raw = await self.complete(messages, conv=conv, turn=turn)
-            output = _parse_output(raw)
-            output["role"] = "doer"
-            output["mood"] = normalize_mood(output.get("mood"))
-            output.setdefault("actions", [])
-            output.pop("handoff", None)
-            validate("turn_output", output)
-            unknown = [a["capability"] for a in output["actions"] if a.get("capability") not in known]
-            if unknown:
-                raise ValueError(f"unknown capability in plan: {unknown[0]}")
-            if output["actions"]:
-                output["_planner"] = "model"
-                return output
-        except Exception as e:
-            log.warning("doer model plan invalid/unavailable; no action planned: %s", str(e)[:200])
+        model_error = "model planner produced no executable capability"
+        last_error: str | None = None
+        for attempt in range(2):
+            if last_error is not None:
+                messages = [
+                    *messages,
+                    {"role": "assistant", "content": "(invalid output)"},
+                    {
+                        "role": "user",
+                        "content": f"Your output failed validation: {last_error}. Emit the corrected JSON object only.",
+                    },
+                ]
+            try:
+                raw = await self.complete(messages, conv=conv, turn=turn)
+                output = _parse_output(raw)
+                output["role"] = "doer"
+                output["mood"] = normalize_mood(output.get("mood"))
+                output.setdefault("actions", [])
+                output.pop("handoff", None)
+                validate("turn_output", output)
+                unknown = [a["capability"] for a in output["actions"] if a.get("capability") not in known]
+                if unknown:
+                    raise ValueError(f"unknown capability in plan: {unknown[0]}")
+                if output["actions"]:
+                    output["_planner"] = "model"
+                    return output
+                break  # schema-valid "no action" is a planner answer, not malformed output
+            except Exception as e:
+                last_error = str(e)[:300]
+                model_error = f"model planner invalid/unavailable: {type(e).__name__}"
+                log.warning("doer model plan invalid (attempt %d): %s", attempt + 1, str(e)[:200])
+        if heuristic:
+            return self._heuristic_plan(request, heuristic, model_error)
         return {
             "schema_version": 1,
             "role": "doer",
@@ -171,22 +185,22 @@ class DoerPlanner:
         }
 
     @staticmethod
-    def _heuristic_plan(request: str, actions: list[dict[str, Any]]) -> dict[str, Any]:
+    def _heuristic_plan(request: str, actions: list[dict[str, Any]], model_error: str) -> dict[str, Any]:
         return {
             "schema_version": 1,
             "role": "doer",
             "say": "I found a matching safe capability and am sending it through approval and execution now.",
             "mood": "neutral",
-            "thought": "Narrow deterministic P0.11 parser matched shell.echo/shell.hud.",
+            "thought": "Model planning did not yield an action; narrow deterministic P0.11 fallback matched.",
             "actions": actions,
             "uncertainty": [
                 {
-                    "what": "The action plan used the narrow deterministic P0.11 command parser.",
+                    "what": f"The action plan used the degraded deterministic P0.11 parser because {model_error}.",
                     "kind": "other",
                     "owner": "mary",
-                    "resolution_hint": "Extend the model planner when capabilities beyond the smoke grammar arrive.",
+                    "resolution_hint": "Improve work-tier Doer planning before adding broader capabilities.",
                 }
             ],
-            "status_line": "deterministic capability match",
-            "_planner": "deterministic",
+            "status_line": "deterministic capability fallback",
+            "_planner": "deterministic-fallback",
         }
