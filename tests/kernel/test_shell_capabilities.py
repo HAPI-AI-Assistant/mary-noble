@@ -47,6 +47,8 @@ def test_shell_hud_t1_asks_then_approval_executes_canonical_output():
             assert first["status"] == "pending_approval", "no standing order exists ⇒ T1 must ask"
             apr = await b.pending(first["approval_id"])
             assert apr["tier"] == "T1"
+            undo_fact = next(f for f in apr["facts"] if f["kind"] == "undo")
+            assert undo_fact["value"] == "reversible in principle, but automatic undo is not implemented"
             decision = await b.approve(first["approval_id"])
             result = decision["result"]
             assert result["status"] == "ok"
