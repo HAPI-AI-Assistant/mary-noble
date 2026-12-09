@@ -191,3 +191,42 @@ def test_deterministic_parser_does_not_invent_move_target_or_expand_context():
         "mode": "expanded",
         "reason": "expand the hud",
     }
+
+
+def test_hud_shell_rejection_is_not_reported_as_action_ok(tmp_path):
+    async def body():
+        link = CapabilityFakeLink("hide the hud")
+        core = make_core(tmp_path, link)
+        await core.start()
+        try:
+            uri = f"ws://127.0.0.1:{core.bus.port}/bus"
+            async with connect(uri, subprotocols=[PROTOCOL, "token.abc123"]) as ws:
+                json.loads(await ws.recv())
+                await send_user_text(ws, "please hide the hud")
+                action_result = None
+                for _ in range(80):
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), 4))
+                    if msg.get("topic") == "ui.hud.command":
+                        outcome = {
+                            "v": 1,
+                            "kind": "command",
+                            "id": new_id("cmd"),
+                            "name": "ui.hud.outcome",
+                            "data": {
+                                "action_id": msg["data"]["action_id"],
+                                "capability": msg["data"]["capability"],
+                                "command": msg["data"]["command"],
+                                "result": {"ok": False, "error": "window unavailable"},
+                            },
+                        }
+                        await ws.send(json.dumps(outcome))
+                    elif msg.get("topic") == "action.result":
+                        action_result = msg
+                        break
+                assert action_result is not None
+                assert action_result["data"]["status"] == "error"
+                assert "rejected by the shell" in action_result["data"]["summary"]
+        finally:
+            await core.stop()
+
+    asyncio.run(body())

@@ -499,7 +499,12 @@ class Core:
             err = result.get("error") or {}
             summary = f"{capability} failed: {err.get('user_message') or err.get('message') or 'worker error'}."
         elif status in {"ok", "dry_run"}:
-            summary = await self._capability_success_summary(task, capability, result, dry=status == "dry_run")
+            summary, end_to_end_status = await self._capability_success_summary(
+                task, capability, result, dry=status == "dry_run"
+            )
+            # Kernel status says the worker completed; action.result must tell the user-visible truth.
+            # For shell.hud that truth includes the shell actuator outcome after the worker validated the command.
+            status = end_to_end_status
         else:
             summary = f"{capability} returned unexpected status {status!r}; no outcome is claimed."
         await self._emit_action_result(task, capability, action_id, status, summary)
@@ -507,30 +512,34 @@ class Core:
 
     async def _capability_success_summary(
         self, task: DoerTask, capability: str, result: dict[str, Any], *, dry: bool
-    ) -> str:
+    ) -> tuple[str, str]:
         output = result.get("output") or {}
         if capability == "shell.echo":
             echo = output.get("echo")
             if isinstance(echo, str):
-                return ("Dry run echo: " if dry else "Echo: ") + echo[:400]
+                return ("Dry run echo: " if dry else "Echo: ") + echo[:400], "dry_run" if dry else "ok"
         if capability == "shell.hud":
             command = (output.get("command") or {}) if isinstance(output, dict) else {}
             if command.get("action") == "none":
-                return "The HUD command was malformed or empty, so nothing was sent to the shell."
+                return "The HUD command was malformed or empty, so nothing was sent to the shell.", "error"
             if dry:
-                return f"Dry run validated HUD command {command.get('action')}; nothing was sent to the shell."
+                return (
+                    f"Dry run validated HUD command {command.get('action')}; nothing was sent to the shell.",
+                    "dry_run",
+                )
             outcome = await self._dispatch_hud_command(result.get("action_id"), capability, command, task)
             if outcome is None:
                 return (
                     f"Validated HUD command {command.get('action')} was emitted, but no shell outcome arrived; "
-                    "execution is unconfirmed."
+                    "execution is unconfirmed.",
+                    "error",
                 )
             shell_result = outcome.get("result") or {}
             if shell_result.get("ok"):
-                return f"HUD command {command.get('action')} executed successfully."
+                return f"HUD command {command.get('action')} executed successfully.", "ok"
             reason = shell_result.get("error", "unknown")
-            return f"HUD command {command.get('action')} was rejected by the shell: {reason}."
-        return f"{capability} completed successfully."
+            return f"HUD command {command.get('action')} was rejected by the shell: {reason}.", "error"
+        return f"{capability} completed successfully.", "dry_run" if dry else "ok"
 
     async def _emit_action_result(
         self, task: DoerTask, capability: str, action_id: str | None, status: str, summary: str
