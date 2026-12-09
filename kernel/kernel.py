@@ -308,7 +308,8 @@ class Kernel:
             "capability.describe": Method(self._cap_describe, frozenset({K_CORE})),
             "capability.execute": Method(self._execute, frozenset({K_CORE}), params_schema="call_request"),
             "policy.get_effective": Method(self._policy_get, both),
-            "policy.draft": Method(self._policy_draft, frozenset({K_CORE, KUI})),  # KUI may propose; the T3 decision gates
+            # KUI may propose; the T3 decision gates
+            "policy.draft": Method(self._policy_draft, frozenset({K_CORE, KUI})),
             "approval.list_pending": Method(self._approval_list, frozenset({KUI})),
             "approval.respond": Method(self._approval_respond, frozenset({KUI})),  # never K-CORE (ARC-031)
             "capability.undo": Method(self._undo, both),

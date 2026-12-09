@@ -118,7 +118,8 @@ async def amain() -> int:
             await evaluate(
                 ws,
                 next_id,
-                "window.faceShell && window.faceShell.setMode ? (window.faceShell.setMode('compact'), 'compact-requested') : 'no-mode-api'",
+                "window.faceShell && window.faceShell.setMode ? "
+                "(window.faceShell.setMode('compact'), 'compact-requested') : 'no-mode-api'",
             )
             hud_text = "move the hud to the bottom right"
             await type_text(ws, next_id, hud_text)

@@ -170,6 +170,7 @@ def test_ker_t05_narrow_t2_order_executes_auto():
 def test_kui_may_draft_standing_order_but_t3_decision_still_gates():
     """CLI/KUI is a full user channel (spec/02 §5.2): proposing an order is inert,
     the T3 approval decision remains the only gate."""
+
     async def body():
         async with booted() as b:
             created = await b.ui.call(
