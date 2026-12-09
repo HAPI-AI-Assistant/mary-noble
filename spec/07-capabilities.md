@@ -81,9 +81,22 @@ CAP-030: an MCP server registers as one capability per exposed tool (`origin=mcp
 
 ## 4. Builtin catalogue
 
-Tier/domain per SPEC §11 and Q16 (v1 write scope = calendar, reminders, notes). `P` = phase.
+Tier/domain per SPEC §11 and Q16 (v1 write scope = calendar, reminders, notes, plus user-approved shell self-control). `P` = phase.
 
-### 4.1 `shell.hud` (T1? — no: T0/T1 hybrid)
+### 4.1 `shell.*` — diagnostic and HUD control
+
+#### `shell.echo`
+
+| field | value |
+|---|---|
+| id | `shell.echo` |
+| risk | **T0** reversible-vacuously (no side effect) |
+| permissions | none |
+| summary | Echo a short text back as a safe end-to-end diagnostic |
+| implementation | sandboxed worker returns the validated text unchanged; no files, network, secrets, or UI control |
+| notes | exists to prove the activation/execution/audit path without meaningful side effects; not a user-facing productivity feature |
+
+#### `shell.hud`
 
 | field | value |
 |---|---|
@@ -92,7 +105,7 @@ Tier/domain per SPEC §11 and Q16 (v1 write scope = calendar, reminders, notes).
 | permissions | `shell.hud:write` |
 | summary | Move/mode/hide/show/reset/quit the FACE HUD window |
 | implementation | validated command → bus `ui.hud.command` → shell executes, outcome returns via `ui.hud.outcome` [FACE-LEGACY `hud.py` validation logic ported nearly verbatim — it is battle-tested] |
-| notes | `quit` is **never** auto-approved (constraint forced in kernel: quit requires human even with standing order) [ASSUMPTION] |
+| notes | `quit` is **never** auto-approved (constraint forced in kernel: quit requires human even with standing order) [ASSUMPTION]. Undo is intentionally not claimed in P0.11: correct undo needs shell state capture (prior bounds/mode/visibility) in the receipt path and remains P1+ design work; until then `undo.py` is absent rather than pretending approximate inverses are truth. |
 
 ### 4.2 `hover.browser` (T1)
 

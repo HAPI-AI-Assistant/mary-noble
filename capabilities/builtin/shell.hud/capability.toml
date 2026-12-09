@@ -1,0 +1,15 @@
+schema_version = 1
+id = "shell.hud"
+version = "1.0.0"
+summary = "Move, resize, show, hide, or reset the FACE HUD window"
+origin = "builtin"
+risk = "T1"
+reversible = true
+supports_dry_run = true
+permissions = ["shell.hud:write"]
+network = []
+secrets = []
+output_sensitivity = "personal"
+output_trust = "own_memory"
+timeout_s = 5
+rate_limit = { max = 10, per_s = 60 }

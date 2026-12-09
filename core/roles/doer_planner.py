@@ -1,0 +1,187 @@
+"""Doer planning (spec/03 §3.3): choose capability calls, never execute them directly.
+
+P0.11 keeps the catalogue tiny (shell.echo/shell.hud). Exact explicit grammar for
+those two diagnostic capabilities wins deterministically; the model planner is only
+consulted when no exact grammar matches.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+from core.roles.talker import _parse_output, normalize_mood
+from core.schemas import validate
+
+log = logging.getLogger(__name__)
+
+CONTRACT = """You are the Doer of Mary Noble. You plan machine actions; you never execute them yourself.
+Hard rules:
+- Answer with ONE JSON object matching this schema exactly, nothing else:
+  {"schema_version":1,"role":"doer","say":"...","mood":"neutral","thought":"...",
+   "actions":[],"uncertainty":[],"status_line":"..."}
+- actions: at most 2 objects {"capability":"...","args":{...},"why":"..."};
+  use only capabilities from the supplied catalogue.
+- Never emit handoff. Never claim an action is already done; say what you are about to do.
+- If no catalogue capability fits, actions=[] and say what is missing.
+- shell.echo args: {"text":"short text to echo"}. Use it only for explicit echo/diagnostic requests.
+- shell.hud args: {"action":"move|set_mode|hide|show|reset_position|quit", optional preset/x/y/dx/dy/mode/reason}.
+  HUD presets: top_left, top_right, bottom_left, bottom_right, center. Modes: compact, expanded.
+"""
+
+
+def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str, Any]]:
+    """Narrow P0.11 parser for the two smoke capabilities; not a general NLU layer."""
+    text = request.strip()
+    low = text.lower()
+    actions: list[dict[str, Any]] = []
+    if "shell.echo" in capabilities:
+        m = re.search(r"\becho\b[:\s]*(.+)$", text, flags=re.IGNORECASE)
+        if m:
+            payload = m.group(1).strip().strip("\"'")[:500]
+            if payload:
+                actions.append(
+                    {
+                        "capability": "shell.echo",
+                        "args": {"text": payload},
+                        "why": "User explicitly asked for an echo diagnostic.",
+                    }
+                )
+    if "shell.hud" in capabilities:
+        args: dict[str, Any] | None = None
+        if re.search(r"\b(hide|close)\b.*\b(hud|window|panel)\b", low):
+            args = {"action": "hide"}
+        elif re.search(r"\b(show|open)\b.*\b(hud|window|panel)\b", low):
+            args = {"action": "show"}
+        elif re.search(r"\bexpand\b.*\b(hud|window|panel|console)?\b", low):
+            args = {"action": "set_mode", "mode": "expanded"}
+        elif re.search(r"\b(collapse|compact)\b.*\b(hud|window|panel|console)?\b", low):
+            args = {"action": "set_mode", "mode": "compact"}
+        elif re.search(r"\breset\b.*\b(hud|window|position)\b", low):
+            args = {"action": "reset_position"}
+        elif re.search(r"\b(move|position)\b.*\b(hud|window|panel)\b", low):
+            presets = {
+                "top left": "top_left",
+                "top right": "top_right",
+                "bottom left": "bottom_left",
+                "bottom right": "bottom_right",
+                "center": "center",
+                "centre": "center",
+                "middle": "center",
+            }
+            preset = next((v for k, v in presets.items() if k in low), None)
+            args = {"action": "move", "preset": preset or "bottom_right"}
+        if args is not None:
+            args["reason"] = text[:120]
+            actions.append(
+                {"capability": "shell.hud", "args": args, "why": "User explicitly asked to control the HUD."}
+            )
+    return actions[:2]
+
+
+class DoerPlanner:
+    def __init__(self, kernel_link: Any):
+        self.link = kernel_link
+
+    async def catalogue(self) -> dict[str, dict[str, Any]]:
+        try:
+            resp = await self.link.call("capability.list", {}, timeout=5.0)
+        except Exception as e:
+            log.warning("capability.list unavailable: %s", e)
+            return {}
+        return {c["id"]: c for c in resp.get("capabilities", []) if isinstance(c, dict) and "id" in c}
+
+    async def complete(self, messages: list[dict[str, str]], *, conv: str, turn: str) -> str:
+        resp = await self.link.call(
+            "model.complete",
+            {"role": "doer", "messages": messages, "conv": conv, "turn": turn, "max_tokens": 500},
+            timeout=45.0,
+        )
+        return resp["content"]
+
+    async def plan(self, request: str, *, conv: str, turn: str) -> dict[str, Any]:
+        catalog = await self.catalogue()
+        known = set(catalog)
+        heuristic = deterministic_actions(request, known)
+        if not known:
+            return self._offline_plan(request)
+        if heuristic:
+            # Exact explicit grammar wins over model improvisation for these two smoke capabilities.
+            return self._heuristic_plan(request, heuristic)
+        catalog_text = "\n".join(
+            f"- {c['id']} ({c['risk']}): {c['summary']}" for c in sorted(catalog.values(), key=lambda x: x["id"])
+        )
+        messages = [
+            {"role": "system", "content": CONTRACT + "\nCapability catalogue:\n" + catalog_text},
+            {"role": "user", "content": request},
+        ]
+        try:
+            raw = await self.complete(messages, conv=conv, turn=turn)
+            output = _parse_output(raw)
+            output["role"] = "doer"
+            output["mood"] = normalize_mood(output.get("mood"))
+            output.setdefault("actions", [])
+            output.pop("handoff", None)
+            validate("turn_output", output)
+            unknown = [a["capability"] for a in output["actions"] if a.get("capability") not in known]
+            if unknown:
+                raise ValueError(f"unknown capability in plan: {unknown[0]}")
+            if output["actions"]:
+                output["_planner"] = "model"
+                return output
+        except Exception as e:
+            log.warning("doer model plan invalid/unavailable; no action planned: %s", str(e)[:200])
+        return {
+            "schema_version": 1,
+            "role": "doer",
+            "say": "I do not have a capability that fits that request yet.",
+            "mood": "neutral",
+            "thought": "Doer planning produced no executable capability.",
+            "actions": [],
+            "uncertainty": [],
+            "status_line": "no matching capability",
+            "_planner": "none",
+        }
+
+    @staticmethod
+    def _offline_plan(request: str) -> dict[str, Any]:
+        return {
+            "schema_version": 1,
+            "role": "doer",
+            "say": "The kernel capability catalogue is unavailable, so I cannot safely act.",
+            "mood": "neutral",
+            "thought": "capability.list failed; no action attempted",
+            "actions": [],
+            "uncertainty": [
+                {
+                    "what": "The kernel capability catalogue was unavailable during planning.",
+                    "kind": "other",
+                    "owner": "mary",
+                    "resolution_hint": "Check kernel health and the core/kernel link.",
+                }
+            ],
+            "status_line": "capability catalogue unavailable",
+            "_planner": "offline",
+        }
+
+    @staticmethod
+    def _heuristic_plan(request: str, actions: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "schema_version": 1,
+            "role": "doer",
+            "say": "I found a matching safe capability and am sending it through approval and execution now.",
+            "mood": "neutral",
+            "thought": "Narrow deterministic P0.11 parser matched shell.echo/shell.hud.",
+            "actions": actions,
+            "uncertainty": [
+                {
+                    "what": "The action plan used the narrow deterministic P0.11 command parser.",
+                    "kind": "other",
+                    "owner": "mary",
+                    "resolution_hint": "Extend the model planner when capabilities beyond the smoke grammar arrive.",
+                }
+            ],
+            "status_line": "deterministic capability match",
+            "_planner": "deterministic",
+        }

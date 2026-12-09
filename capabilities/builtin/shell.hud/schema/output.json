@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["command"],
+  "properties": {
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": {"enum": ["none", "move", "set_mode", "hide", "show", "quit", "reset_position"]},
+        "preset": {"enum": ["top_left", "top_right", "bottom_left", "bottom_right", "center"]},
+        "x": {"type": "integer", "minimum": -10000, "maximum": 10000},
+        "y": {"type": "integer", "minimum": -10000, "maximum": 10000},
+        "dx": {"type": "integer", "minimum": -2000, "maximum": 2000},
+        "dy": {"type": "integer", "minimum": -2000, "maximum": 2000},
+        "mode": {"enum": ["compact", "expanded"]},
+        "reason": {"type": "string", "maxLength": 120}
+      }
+    }
+  }
+}

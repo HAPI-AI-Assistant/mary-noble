@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action"],
+  "properties": {
+    "action": {"type": "string", "maxLength": 40},
+    "preset": {"type": "string", "maxLength": 40},
+    "x": {"type": "number", "minimum": -10000, "maximum": 10000},
+    "y": {"type": "number", "minimum": -10000, "maximum": 10000},
+    "dx": {"type": "number", "minimum": -2000, "maximum": 2000},
+    "dy": {"type": "number", "minimum": -2000, "maximum": 2000},
+    "mode": {"type": "string", "maxLength": 40},
+    "reason": {"type": "string", "maxLength": 120}
+  }
+}

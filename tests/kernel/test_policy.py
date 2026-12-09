@@ -17,10 +17,11 @@ def _mut(old: str, new: str) -> str:
 
 def test_spec_example_policy_loads():
     p = parse_policy_toml(SPEC_POLICY)
-    assert p.version == "pol_01JEXAMPXE000000000000000E"
+    assert p.version == "pol_01M9C414H6K1GF6PB5SKNPPSM6"
     assert p.domain_for("calendar.create_event")["name"] == "calendar"
     assert p.domain_for("finance.pay")["enabled"] is False
-    assert p.domain_for("shell.hud") is None
+    shell = p.domain_for("shell.hud")
+    assert shell == {"name": "shell", "capabilities": ["shell.*"], "enabled": True, "max_tier": "T1"}
     assert p.approval_expiry_s("T1") == 600 and p.approval_expiry_s("T3") == 86400
     assert p.rate_limit_for("calendar.create_event") == {"max": 5, "per_s": 60}
 
@@ -61,13 +62,13 @@ def test_empty_denylist_warns():
 def test_invalid_policy_falls_back_to_newest_valid_history(tmp_path):
     (tmp_path / "policy.history").mkdir()
     (tmp_path / "policy.toml").write_text("not = [valid")
-    older = _mut("pol_01JEXAMPXE000000000000000E", "pol_01JEXAMPXE000000000000000A")
+    older = _mut("pol_01M9C414H6K1GF6PB5SKNPPSM6", "pol_01JEXAMPXE000000000000000A")
     (tmp_path / "policy.history" / "pol_01JEXAMPXE000000000000000A.toml").write_text(older)
-    (tmp_path / "policy.history" / "pol_01JEXAMPXE000000000000000E.toml").write_text(SPEC_POLICY)
-    (tmp_path / "policy.history" / "pol_01JEXAMPXE000000000000000Z.toml").write_text("broken")
+    (tmp_path / "policy.history" / "pol_01M9C414H6K1GF6PB5SKNPPSM6.toml").write_text(SPEC_POLICY)
+    (tmp_path / "policy.history" / "pol_01M9C414H6K1GF6PB5SKNPPSMZ.toml").write_text("broken")
     res = load_policy(tmp_path)
     assert not res.safe_mode
-    assert res.policy.version == "pol_01JEXAMPXE000000000000000E"
+    assert res.policy.version == "pol_01M9C414H6K1GF6PB5SKNPPSM6"
     assert len(res.errors) == 2  # current file + newest (broken) history entry
 
 
