@@ -2,17 +2,17 @@
 
 > The single source of truth for where this project stands. Updated by the project owner; never silently mutated by a codebase.
 
-Last updated: `2026-12-08`
+Last updated: `2026-12-09`
 
 ---
 
 ## Phase
 
-Current: **Phase 0 implementation** — P0.1–P0.9 merged on GitHub. P0.10 shell typed-chat vertical slice is implemented on `wp/p0.10` as PR #12. Development sessions run locally in this repo on Adam's Mac (Q32 decided 2026-12-08).
+Current: **Phase 0 implementation** — P0.1–P0.10 merged on GitHub. Next package: P0.11 capabilities. Development sessions run locally in this repo on Adam's Mac (Q32 decided 2026-12-08).
 
 ## Next step
 
-- [ ] Review/merge PR #12 (P0.10 shell typed-chat vertical slice; branch CI green); then start P0.11 capabilities from a clean branch.
+- [ ] Start P0.11 capabilities from a clean branch off current `main` (P0.10 merged as PR #12).
 - [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, vault location, hotkey — none blocking P0.11. Q32 decided 2026-12-08: implementation sessions run locally in this repo on Adam's Mac.
 
 - [ ] Review `spec/17-dj-mode.md` (new, Draft v0.1) and answer Q35–Q39 (spec/16 §2); notably Q36 (taint treatment of screen descriptor) and Q39 (Spotify AI-ingestion clause). Not blocking Phase 0; DJ is Phase 2 (P2.8, spike first).
@@ -22,7 +22,7 @@ Current: **Phase 0 implementation** — P0.1–P0.9 merged on GitHub. P0.10 shel
 
 ## Blockers
 
-- No active implementation blocker. PR #12 branch CI is green including the post-review hardening commit; review/merge is the current gate. User-visible next moment: try the first clickable shell locally, then decide whether the P0.10 slice is good enough to merge; live approval-card clicking and real speaker output remain the unproven human-visible edges.
+- No active implementation blocker. P0.10 is merged; P0.11 capability design/implementation is the next engineering step. Accepted unproven edges carried forward: live approval-card clicking, real speaker output heard by a human, and the SHL-T09 fullscreen/Spaces soak test.
 
 ## Open questions
 
@@ -33,6 +33,7 @@ Current: **Phase 0 implementation** — P0.1–P0.9 merged on GitHub. P0.10 shel
 
 ## Recent decisions
 
+- 2026-12-09 — P0.10 MERGED (PR #12, merge commit `0d3b5c6`): Adam manually opened the shell, sent `hi`, and observed a real answer (“so far so good”); final PR head `fb2e867` CI was green before merge (GitHub Actions run `48192545301`). Typed-chat shell is now on `main` with the post-review privacy/voice-loop hardening. Accepted carried-forward limits: live approval-card click not human-tested, real speaker playback not heard, SHL-T09 fullscreen/Spaces soak still manual. Source: Adam manual test + implementation agent.
 - 2026-12-08 — P0.10 POST-REVIEW HARDENING (commit `0a87d20`, PR #12): typed-chat slice no longer asks macOS mic/camera permission or implicitly grants media permissions; core publishes runtime mic state `off` because this shell has no mic capture yet; barge-in invalidates not-yet-sent TTS chunks core-side; deterministic fallback is exposed as degraded in `turn.completed` and the cognition log; compact HUD opacity restored to legacy 0.6. Verified locally: ruff/format/spec/schema pass, Python suite 425 passed/1 skipped/2 xfailed, shell tests 21/21, npm audit 0, fresh real-Mac smoke typed `hello` -> Mary reply through the real local model path (screenshot `.runtime/shell-e2e.png`); PR branch CI green after commit `0a87d20` (GitHub Actions run `48190777215`). Honest limits unchanged: real speaker playback not GUI-heard, no human clicked a live approval card, SHL-T09 fullscreen/Spaces soak remains manual. Source: implementation agent.
 - 2026-12-08 — P0.10 IMPLEMENTED (PR #12, branch CI green): Electron shell-port first vertical slice — one clickable frameless HUD window, typed chat over authenticated bus -> real sandboxed core Talker -> kernel model-gateway, bus-origin static renderer with CSP/origin checks, reconnect/resync, display-only approval/sense mirrors, KUI-only HUD decisions, T3 summon-only, schema-conform `system.hello` from effective policy. SHL-T01..08 covered by unit/integration/static tests plus real-Mac cold-start smoke; full local suite 423 passed/1 skipped/2 xfailed, shell tests 19/19, Swift approver tests 5/5, npm audit 0. Smoke evidence: typed `hello` produced Mary reply through the real local model path, screenshot `.runtime/shell-e2e.png`. Honest limits: real speaker playback not GUI-verified; no human clicked a live approval card in the smoke; approval mirrors are expanded-console UI, not compact-mode cards; local 3B Hungarian quality remains poor; Electron 42.11.16 is a security-first implementation decision delegated back to the agent by Adam after the popup. Source: implementation agent.
 - 2026-12-08 — MIC MODE (human gate): Adam picked **wake word "Hey Mary" as the target mode**, accepting the bystander/false-accept risks (U10/U13) with eyes open. Practical sequence agreed: launch with push-to-talk (the only voice-input mode that exists pre-spike), upgrade to wake when the Phase-5 engine spike lands with measured false-accept rates. Off remains available as fallback. Reversible config anytime. Source: Adam in chat, 2026-12-08, via the mic-mode decision aid.
