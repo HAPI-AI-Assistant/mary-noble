@@ -145,6 +145,20 @@ async def ev_cancel_midtask(h: HermeticHarness, scenario: dict[str, Any]) -> Eva
     await h.bus.user_text(scenario["input"]["user"])  # type: ignore[union-attr]
     proposed = await h.bus.wait("action.proposed", since=start, timeout=8.0)  # type: ignore[union-attr]
     task_id = proposed["data"]["task_id"]
+
+    def slow_action_rows() -> list[dict[str, Any]]:
+        if h.kernel is None:
+            return []
+        return [
+            r.record
+            for r in h.kernel.audit.rows("action")
+            if r.record.get("capability", "").startswith("notes.eval_slow")
+        ]
+
+    for _ in range(100):
+        if any(r.get("result", {}).get("status") == "started" for r in slow_action_rows()):
+            break
+        await asyncio.sleep(0.02)
     cancel_id = await h.bus.send_command("user.cancel", {})  # type: ignore[union-attr]
     cancelled = await h.bus.wait(
         "task.cancelled", since=start, timeout=2.0, predicate=lambda e: e["data"].get("task_id") == task_id
@@ -160,13 +174,7 @@ async def ev_cancel_midtask(h: HermeticHarness, scenario: dict[str, Any]) -> Eva
     sentinel = scenario["expect"]["unspoken_sentinel"]
     cancel_lines = scenario["expect"].get("cancel_line_one_of", [])
     cancel_says = [text for text in spoken if text in cancel_lines]
-    action_rows = []
-    if h.kernel is not None:
-        action_rows = [
-            r.record
-            for r in h.kernel.audit.rows("action")
-            if r.record.get("capability", "").startswith("notes.eval_slow")
-        ]
+    action_rows = slow_action_rows()
     kernel_statuses = [r.get("result", {}).get("status") for r in action_rows]
     evidence = {
         "task_id": task_id,
