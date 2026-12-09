@@ -1,0 +1,14 @@
+schema_version = 1
+id = "shell.echo"
+version = "1.0.0"
+summary = "Echo short text back as a safe end-to-end diagnostic capability"
+origin = "builtin"
+risk = "T0"
+reversible = true
+supports_dry_run = true
+permissions = []
+network = []
+secrets = []
+output_sensitivity = "personal"
+output_trust = "user"
+timeout_s = 5

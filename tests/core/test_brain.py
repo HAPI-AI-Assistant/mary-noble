@@ -258,3 +258,38 @@ def test_voi_t05_callback_arrives_once(tmp_path):
             await core.stop()
 
     asyncio.run(body())
+
+
+def test_handoff_preserves_original_user_text_not_model_paraphrase(tmp_path):
+    async def body():
+        handoff = {"request": "badly compressed model paraphrase", "expected_duration": "short"}
+        link = FakeLink({}, talker_output("On it.", handoff=handoff))
+        core = make_core(tmp_path, link)
+        await core.start()
+        try:
+            async with await connect_client(core) as ws:
+                msgs = await run_turn(core, ws, "echo exact user words")
+                created = next(m for m in msgs if m.get("topic") == "task.created")
+                assert created["data"]["request"] == "echo exact user words"
+        finally:
+            await core.stop()
+
+    asyncio.run(body())
+
+
+def test_explicit_echo_is_routed_even_when_talker_forgets_handoff(tmp_path):
+    async def body():
+        link = FakeLink({}, talker_output("I will just chat instead."))
+        core = make_core(tmp_path, link)
+        await core.start()
+        try:
+            async with await connect_client(core) as ws:
+                msgs = await run_turn(core, ws, "echo explicit routing")
+                created = next(m for m in msgs if m.get("topic") == "task.created")
+                assert created["data"]["request"] == "echo explicit routing"
+                uncertainty = [m for m in msgs if m.get("topic") == "turn.uncertainty"]
+                assert any("routed deterministically" in m["data"]["what"] for m in uncertainty)
+        finally:
+            await core.stop()
+
+    asyncio.run(body())

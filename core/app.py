@@ -11,6 +11,7 @@ from typing import Any
 from core.bus import BusError, BusServer
 from core.kernel_link import KernelLink
 from core.roles.doer import DoerRunner, DoerTask
+from core.roles.doer_planner import DoerPlanner, deterministic_actions
 from core.roles.talker import Talker
 from core.schemas import new_id, now_ts, validate
 from core.voice_link import VoiceLink
@@ -45,6 +46,7 @@ class Core:
         self._health_task: asyncio.Task[None] | None = None
         self._turn_tasks: set[asyncio.Task[None]] = set()
         self._audio_generation = 0
+        self._hud_outcome_waiters: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self.ack_selector = AckSelector()
         self.kernel_hello: dict[str, Any] = {}
         self.bus = BusServer(
@@ -59,6 +61,7 @@ class Core:
         self.voice = VoiceLink(face_data=face_data)
         self.voice_enabled = voice_enabled
         self.talker = Talker(kernel_link) if (kernel_link is not None and brain_enabled) else None
+        self.doer_planner = DoerPlanner(kernel_link) if kernel_link is not None else None
         self.doer = DoerRunner(self.bus_emitter())
 
     def _hello(self) -> dict[str, Any]:
@@ -305,7 +308,15 @@ class Core:
                     sens="personal",
                 )
             return
-        if name in {"ui.hud.outcome", "suggestion.accepted", "suggestion.dismissed"}:
+        if name == "ui.hud.outcome":
+            data = cmd.get("data") or {}
+            action_id = data.get("action_id")
+            if isinstance(action_id, str):
+                waiter = self._hud_outcome_waiters.get(action_id)
+                if waiter is not None and not waiter.done():
+                    waiter.set_result(data)
+            return
+        if name in {"suggestion.accepted", "suggestion.dismissed"}:
             return  # accepted for forward-compatible shell clients; semantics arrive with their owners
         raise BusError("core.unimplemented_command", f"{name} is declared but not implemented in P0.7", retryable=False)
 
@@ -365,8 +376,25 @@ class Core:
             for uncertainty in output.get("uncertainty", []):
                 await self.bus.emit("turn.uncertainty", uncertainty, **meta)
             handoff = output.get("handoff")
+            if not handoff and deterministic_actions(text, {"shell.echo", "shell.hud"}):
+                # P0.11 narrow router safety-net: explicit echo/HUD commands must not depend on
+                # whether a small local model happens to emit the handoff key. This only routes;
+                # planning, policy, approval and execution remain Doer/kernel responsibilities.
+                handoff = {"request": text, "expected_duration": "short"}
+                output.setdefault("uncertainty", []).append(
+                    {
+                        "what": "The explicit action command was routed deterministically after missed model handoff.",
+                        "kind": "other",
+                        "owner": "mary",
+                        "resolution_hint": "Improve Talker handoff reliability for explicit action requests.",
+                    }
+                )
+                await self.bus.emit("turn.uncertainty", output["uncertainty"][-1], **meta)
             if handoff:
-                task = DoerTask(id=new_id("task"), request=handoff["request"], conv=conv, turn=turn_id)
+                # BRN handoff is a trigger, not permission to paraphrase away the user's ask:
+                # the Doer receives the original utterance verbatim, preserving faithfulness
+                # even when a small local model summarizes badly.
+                task = DoerTask(id=new_id("task"), request=text, conv=conv, turn=turn_id)
                 await self.doer.start(task, self._doer_worker)
             await self.bus.emit(
                 "turn.completed",
@@ -402,15 +430,163 @@ class Core:
         return output
 
     async def _doer_worker(self, task: DoerTask) -> str:
-        """P0.9 honest stub: capability execution lands in P0.11.
+        """Plan through the Doer role, then execute only through kernel capability.execute."""
+        if self.link is None or self.doer_planner is None:
+            return "I cannot act because the kernel link is unavailable; no capability was attempted."
+        try:
+            plan = await self.doer_planner.plan(task.request, conv=task.conv, turn=task.turn)
+        except Exception as e:
+            return f"Doer planning failed before any capability was attempted: {type(e).__name__}."
+        status_line = plan.get("status_line")
+        if isinstance(status_line, str) and status_line:
+            await self.bus.emit(
+                "task.progress",
+                {"task_id": task.id, "status_line": status_line},
+                conv=task.conv,
+                turn=task.turn,
+                trust="own_memory",
+                sens="personal",
+            )
+        for uncertainty in (plan.get("uncertainty") or [])[:8]:
+            await self.bus.emit(
+                "turn.uncertainty",
+                uncertainty,
+                conv=task.conv,
+                turn=task.turn,
+                trust="own_memory",
+                sens="personal",
+            )
+        actions = plan.get("actions") or []
+        if not actions:
+            return str(plan.get("say") or "No matching capability is available yet.")[:600]
+        results = []
+        for action in actions[:2]:
+            results.append(await self._execute_planned_action(task, action))
+        return " ".join(results)[:1800]
 
-        The machinery (async lifecycle, nudge, cancel, callback) is real; the work is not.
-        """
-        await asyncio.sleep(0.05)
-        return (
-            "I understood the request but cannot act on the machine yet — "
-            "capabilities arrive in the next step. What I heard: " + task.request[:200]
+    async def _execute_planned_action(self, task: DoerTask, action: dict[str, Any]) -> str:
+        capability = action["capability"]
+        args = action.get("args") or {}
+        why = action.get("why") or task.request[:200]
+        await self.bus.emit(
+            "action.proposed",
+            {"capability": capability, "args": args, "why": why, "task_id": task.id},
+            conv=task.conv,
+            turn=task.turn,
+            trust="own_memory",
+            sens="personal",
         )
+        req = {
+            "schema_version": 1,
+            "capability": capability,
+            "args": args,
+            "why": why,
+            "actor": {"role": "doer"},
+            "conv": task.conv,
+            "turn": task.turn,
+            "task": task.id,
+            "context": [{"id": f"user-request:{task.turn}", "trust": "user", "sensitivity": "personal"}],
+            "wait": "result",
+        }
+        if action.get("dry_run"):
+            req["dry_run"] = True
+        assert self.link is not None
+        try:
+            result = await self.link.call("capability.execute", req, timeout=620.0)
+        except Exception as e:
+            summary = f"{capability} could not be executed because the kernel call failed: {type(e).__name__}."
+            await self._emit_action_result(task, capability, None, "error", summary)
+            return summary
+        status = result.get("status", "error")
+        action_id = result.get("action_id")
+        if status == "pending_approval":
+            summary = f"{capability} is still waiting for human approval; nothing was executed."
+        elif status == "denied":
+            err = result.get("error") or {}
+            summary = f"{capability} was denied: {err.get('message') or err.get('code') or 'policy denied'}."
+        elif status == "error":
+            err = result.get("error") or {}
+            summary = f"{capability} failed: {err.get('user_message') or err.get('message') or 'worker error'}."
+        elif status in {"ok", "dry_run"}:
+            summary, end_to_end_status = await self._capability_success_summary(
+                task, capability, result, dry=status == "dry_run"
+            )
+            # Kernel status says the worker completed; action.result must tell the user-visible truth.
+            # For shell.hud that truth includes the shell actuator outcome after the worker validated the command.
+            status = end_to_end_status
+        else:
+            summary = f"{capability} returned unexpected status {status!r}; no outcome is claimed."
+        await self._emit_action_result(task, capability, action_id, status, summary)
+        return summary
+
+    async def _capability_success_summary(
+        self, task: DoerTask, capability: str, result: dict[str, Any], *, dry: bool
+    ) -> tuple[str, str]:
+        output = result.get("output") or {}
+        if capability == "shell.echo":
+            echo = output.get("echo")
+            if isinstance(echo, str):
+                return ("Dry run echo: " if dry else "Echo: ") + echo[:400], "dry_run" if dry else "ok"
+        if capability == "shell.hud":
+            command = (output.get("command") or {}) if isinstance(output, dict) else {}
+            if command.get("action") == "none":
+                return "The HUD command was malformed or empty, so nothing was sent to the shell.", "error"
+            if dry:
+                return (
+                    f"Dry run validated HUD command {command.get('action')}; nothing was sent to the shell.",
+                    "dry_run",
+                )
+            outcome = await self._dispatch_hud_command(result.get("action_id"), capability, command, task)
+            if outcome is None:
+                return (
+                    f"Validated HUD command {command.get('action')} was emitted, but no shell outcome arrived; "
+                    "execution is unconfirmed.",
+                    "error",
+                )
+            shell_result = outcome.get("result") or {}
+            if shell_result.get("ok"):
+                return f"HUD command {command.get('action')} executed successfully.", "ok"
+            reason = shell_result.get("error", "unknown")
+            return f"HUD command {command.get('action')} was rejected by the shell: {reason}.", "error"
+        return f"{capability} completed successfully.", "dry_run" if dry else "ok"
+
+    async def _emit_action_result(
+        self, task: DoerTask, capability: str, action_id: str | None, status: str, summary: str
+    ) -> None:
+        data = {"capability": capability, "status": status, "summary": summary[:500], "task_id": task.id}
+        if action_id:
+            data["action_id"] = action_id
+        await self.bus.emit(
+            "action.result",
+            data,
+            conv=task.conv,
+            turn=task.turn,
+            trust="own_memory",
+            sens="personal",
+        )
+
+    async def _dispatch_hud_command(
+        self, action_id: str | None, capability: str, command: dict[str, Any], task: DoerTask
+    ) -> dict[str, Any] | None:
+        """Emit the validated command and wait for the actuator's outcome; absence is explicit."""
+        correlation = action_id or new_id("act")
+        waiter: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._hud_outcome_waiters[correlation] = waiter
+        try:
+            await self.bus.emit(
+                "ui.hud.command",
+                {"action_id": correlation, "capability": capability, "command": command},
+                conv=task.conv,
+                turn=task.turn,
+                trust="own_memory",
+                sens="personal",
+            )
+            try:
+                return await asyncio.wait_for(waiter, timeout=15.0)
+            except TimeoutError:
+                return None
+        finally:
+            self._hud_outcome_waiters.pop(correlation, None)
 
 
 def link_from_environment() -> KernelLink | None:

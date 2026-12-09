@@ -623,7 +623,7 @@ Capability folder files beyond the manifest (SPEC §8.1) are specified in 07: `r
   "effective_risk": "T1",
   "dry_run": false,
   "approval": { "mode": "standing_order", "ref": "so_01JEXAMPXE000000000000000D", "by": "adam", "channel": "voice" },
-  "policy": { "version": "pol_01JEXAMPXE000000000000000E", "reasons": ["standing_order matched", "no external taint"] },
+  "policy": { "version": "pol_01M9C414H6K1GF6PB5SKNPPSM6", "reasons": ["standing_order matched", "no external taint"] },
   "result": { "status": "ok", "receipt": "rcpt_01JEXAMPXE000000000000000F", "duration_ms": 412 },
   "undo": { "available": true }
 }
@@ -745,14 +745,14 @@ Policy is **Zone 0**. Core may only `policy.draft` (kernel renders a plain-words
 | DAT-050 | **Widening** (anything that increases what can happen: enabling a domain, raising `max_tier`, adding a standing order, enabling a sense level, adding a cloud source, loosening auto-merge) = T3 approval. **Narrowing** may apply on the user's word. |
 | DAT-051 | `meta.version` is a `pol_` ULID; every change writes a new file in `policy.history/` and an audit record. Old versions are never deleted. |
 | DAT-052 | An unknown key is a validation error (typos must not silently disable a restriction). |
-| DAT-053 | v1 default policy = Q16: domains `calendar`, `reminders`, `notes` writable (T1, standing orders allowed); everything else `max_tier = "T0"` or disabled. |
+| DAT-053 | v1 default policy = Q16: domains `calendar`, `reminders`, `notes` writable (T1, standing orders allowed); P0.11 adds user-approved `shell.*` at max T1 for HUD self-control; everything else `max_tier = "T0"` or disabled. |
 
 <!-- toml:policy -->
 ```toml
 [meta]
 schema_version = 1
-version        = "pol_01JEXAMPXE000000000000000E"
-updated_at     = "2026-12-03T13:00:00.000Z"
+version        = "pol_01M9C414H6K1GF6PB5SKNPPSM6"
+updated_at     = "2026-12-09T00:42:33.000Z"
 
 [approval]
 surface           = "A"          # A: T3 only on approver/telegram; B: T2+T3; C: HUD for all (see 00 §9)
@@ -787,6 +787,12 @@ name         = "notes"
 capabilities = ["notes.*"]
 enabled      = true
 max_tier     = "T1"
+
+[[domain]]
+name         = "shell"
+capabilities = ["shell.*"]
+enabled      = true
+max_tier     = "T1"              # P0.11: HUD self-control asks a human unless a narrow standing order exists
 
 [[domain]]
 name         = "mail"

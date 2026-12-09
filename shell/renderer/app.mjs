@@ -176,24 +176,27 @@ function describeHudCommand(command) {
   return `${command.action}${command.preset ? ` ${command.preset}` : command.mode ? ` ${command.mode}` : ""}`;
 }
 
-async function executeHudCommand(command) {
+async function executeHudCommand(command, meta = {}) {
   let result = { ok: false, error: "shell bridge unavailable" };
   if (shell?.controlHud) result = await shell.controlHud(command);
   addThought(`HUD · ${describeHudCommand(command)}${result?.ok ? "" : ` — rejected: ${result?.error || "unknown"}`}`, "shell");
   if (client) {
-    client.sendHudOutcome({ command, result }).catch(() => {});
+    const outcome = { command, result };
+    if (meta.action_id) outcome.action_id = meta.action_id;
+    if (meta.capability) outcome.capability = meta.capability;
+    client.sendHudOutcome(outcome).catch(() => {});
   }
 }
 
-function handleHudCommand(command) {
+function handleHudCommand(command, meta = {}) {
   if (!command || command.action === "none") return;
   const action = typeof command.action === "string" ? command.action.trim().toLowerCase().replace(/[-\s]+/g, "_") : "";
   if (shouldDeferHudAction(action, playback.active())) {
     addThought(`HUD · ${describeHudCommand(command)} deferred until speech completes`, "shell");
-    playback.whenIdle().then(() => void executeHudCommand(command));
+    playback.whenIdle().then(() => void executeHudCommand(command, meta));
     return;
   }
-  void executeHudCommand(command);
+  void executeHudCommand(command, meta);
 }
 
 function handleBusEvent(event) {
@@ -276,9 +279,17 @@ function handleBusEvent(event) {
     case "task.cancelled":
       addThought("task cancelled", "task");
       break;
-    case "ui.hud.command":
-      handleHudCommand(event.data);
+    case "action.proposed":
+      addThought(`action proposed: ${event.data?.capability || "unknown capability"}`, "action");
       break;
+    case "action.result":
+      addThought(`action ${event.data?.status || "finished"}: ${event.data?.summary || event.data?.capability || ""}`, "action");
+      break;
+    case "ui.hud.command": {
+      const wrapped = event.data?.command ? event.data : { command: event.data };
+      handleHudCommand(wrapped.command, wrapped);
+      break;
+    }
     default:
       break;
   }

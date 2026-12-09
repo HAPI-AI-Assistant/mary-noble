@@ -212,3 +212,13 @@ def test_registry_rejects_bad_manifests(tmp_path):
     )
     reg = Registry.load(tmp_path / "caps")
     assert reg.get("notes.fixture_append") is None and len(reg.errors) == 1  # irreversible ⇒ must be T2
+
+
+def test_cap_t09_shell_hud_quit_never_uses_standing_order(policy):
+    """spec/07 §4.1: quit is never auto-approved, even when a constrained order matches."""
+    reg = Registry.load(Path(__file__).resolve().parents[2] / "capabilities")
+    constraint = [{"pointer": "/reason", "op": "eq", "value": "test"}]
+    o = order(["shell.hud"], constraints=constraint)
+    args = {"action": "quit", "reason": "test"}
+    assert d(reg, policy, "shell.hud", args, [o]).outcome == "ask"
+    assert d(reg, policy, "shell.hud", {**args, "action": "exit_app"}, [o]).outcome == "ask"

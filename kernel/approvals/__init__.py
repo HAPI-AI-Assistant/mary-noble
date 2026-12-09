@@ -57,7 +57,12 @@ def render_action(cap: Capability, effective_risk: str) -> tuple[str, str, list[
     m = cap.manifest
     plain = f"{m['summary']} — capability {cap.id} v{cap.version}"
     public = f"{m['summary']} — capability {cap.id} v{cap.version}. Details: {PERSONAL_PLACEHOLDER}"
-    undo = "can be undone" if m["reversible"] else "not undoable — this is why it asks"
+    if not m["reversible"]:
+        undo = "not undoable — this is why it asks"
+    elif cap.undo_view() is None:
+        undo = "reversible in principle, but automatic undo is not implemented"
+    else:
+        undo = "can be undone"
     facts = [
         {"label": "What", "value": m["summary"], "kind": "what"},
         {"label": "Touches", "value": cap.id.split(".", 1)[0], "kind": "touches"},

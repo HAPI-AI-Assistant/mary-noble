@@ -35,8 +35,33 @@ def prepare_paths(runtime: Path, repo: Path) -> KernelPaths:
     for d in (root / "policy", face_data, vault, work, caps):
         d.mkdir(parents=True, exist_ok=True)
     policy = root / "policy" / "policy.toml"
+    spec_policy = blocks_of("toml")["policy"].body
     if not policy.exists():
-        policy.write_text(blocks_of("toml")["policy"].body, encoding="utf-8")
+        policy.write_text(spec_policy, encoding="utf-8")
+    elif 'name         = "shell"' not in policy.read_text(encoding="utf-8"):
+        # Dev-runtime migration for pre-P0.11 state. If the file is the untouched previous
+        # default, replace it wholesale so meta.version remains coherent. If the user edited
+        # it, add only the approved shell domain and never overwrite narrower local edits.
+        text = policy.read_text(encoding="utf-8")
+        block_start = spec_policy.index('[[domain]]\nname         = "shell"')
+        block_end = spec_policy.index("[[domain]]", block_start + 1)
+        block = spec_policy[block_start:block_end]
+        previous_default = spec_policy.replace(block, "")
+        previous_default = previous_default.replace(
+            'version        = "pol_01M9C414H6K1GF6PB5SKNPPSM6"', 'version        = "pol_01JEXAMPXE000000000000000E"'
+        )
+        previous_default = previous_default.replace(
+            'updated_at     = "2026-12-09T00:42:33.000Z"', 'updated_at     = "2026-12-03T13:00:00.000Z"'
+        )
+        if text == previous_default:
+            policy.write_text(spec_policy, encoding="utf-8")
+        else:
+            marker = '[[domain]]\nname         = "mail"'
+            if marker in text:
+                text = text.replace(marker, block + marker, 1)
+            else:
+                text = text.rstrip() + "\n\n" + block
+            policy.write_text(text, encoding="utf-8")
     shutil.copytree(repo / "capabilities", caps, dirs_exist_ok=True)
     return KernelPaths(root=root, capabilities=caps, repo=repo, face_data=face_data, vault=vault, work_root=work)
 

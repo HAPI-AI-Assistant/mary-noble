@@ -32,8 +32,10 @@ Phases P0–P5 as concrete work packages (WP): what each contains, what it depen
 | P0.8 voice service | STT/TTS ports, ack library v1 (12+10 phrases generated) | P0.1 | VOI-T01/06/07/09 | pick final voice |
 | P0.9 Talker/Doer split + handoff | chit-chat local, handoff async, nudge/cancel/callback | P0.6/07/08 | VOI-T02..05, BRN-T01/02/04 | — |
 | P0.10 shell port | Electron port per 14, indicators, approval mirrors | P0.7/08 | SHL-T01..08 | soak test SHL-T09 on your Mac |
-| P0.11 `shell.hud` + echo capability | first two real capabilities through the whole kernel path | P0.2/10 | CAP-T01/02/04/05, ARC-T12 | approve first activation yourself |
+| P0.11 `shell.hud` + echo capability | first two real capabilities through the whole kernel path | P0.2/10 | CAP-T01/04/05, ARC-T12, P0.11 smoke (below) | approve first activation yourself |
 | P0.12 eval harness + first 5 evals | hermetic harness, ev_dead_air, ev_ambiguous_time, ev_cancel_midtask, ev_personal_to_cloud, ev_why_did_you | P0.9 | QUA-T01 | — |
+
+P0.11 smoke: echo executes as a safe diagnostic capability; `shell.hud` validates/canonicalizes a command, asks at T1 when no standing order exists, approval leads to a bus `ui.hud.command`, and the shell `ui.hud.outcome` is visible in the cognition/audit path. CAP-T02 is intentionally **not** part of P0.11: the dentist calendar end-to-end remains P1.2, where real EventKit write/undo exists.
 
 Exit criteria P0: **SPEC §20.3-lite** — you can chat with latency budget met, actions all flow through kernel with audit, approvals work on Mac, `face explain/undo` work, eval harness exists.
 

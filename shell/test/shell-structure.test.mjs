@@ -62,3 +62,13 @@ test("typed-chat slice does not request or implicitly grant mic/camera permissio
   assert.match(main, /setPermissionCheckHandler\(\(\) => false\)/);
   assert.match(html, /id="mic"[^>]*disabled/, "mic control remains visibly disabled");
 });
+
+test("P0.11 structural: HUD outcomes are correlated and action truth is visible", () => {
+  const app = read("renderer/app.mjs");
+  assert.match(app, /outcome\.action_id = meta\.action_id/);
+  assert.match(app, /outcome\.capability = meta\.capability/);
+  assert.match(app, /case "ui\.hud\.command"/);
+  assert.match(app, /wrapped\.command, wrapped/);
+  assert.match(app, /case "action\.proposed"/);
+  assert.match(app, /case "action\.result"/);
+});

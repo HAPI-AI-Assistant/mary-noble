@@ -65,6 +65,20 @@ def is_tainted(req: dict[str, Any]) -> bool:
     return any(item.get("trust") == "external" for item in req.get("context", []))
 
 
+_HUD_QUIT_TOKENS = {"quit", "quit_app", "exit", "exit_app"}
+
+
+def is_shell_hud_quit(cap: Capability, args: dict[str, Any]) -> bool:
+    """spec/07 §4.1: shell.hud quit is never auto-approved, even by a standing order."""
+    if cap.id != "shell.hud":
+        return False
+    action = args.get("action")
+    if not isinstance(action, str):
+        return False
+    token = action.strip().lower().replace("-", "_").replace(" ", "_")
+    return token in _HUD_QUIT_TOKENS
+
+
 def order_matches(order: dict[str, Any], cap: Capability, args: dict[str, Any], tier: str, now: str, uses: int) -> bool:
     scope = order.get("scope", {})
     if order.get("revoked_at") or order.get("expires_at", "") <= now:
@@ -123,7 +137,8 @@ def decide(
     order = None
     mode = policy.tier_mode(eff)
     orders_apply = (eff == "T1" and mode in ("standing_order", "auto")) or (eff == "T2" and mode == "ask")
-    if orders_apply and not probation and not taint and cap.supports_dry_run:
+    quit_never_auto = is_shell_hud_quit(cap, args)
+    if orders_apply and not probation and not taint and cap.supports_dry_run and not quit_never_auto:
         for o in sorted(orders, key=lambda o: o["id"]):
             if order_matches(o, cap, args, eff, now, so_uses(o["id"])):
                 order = o
