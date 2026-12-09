@@ -315,3 +315,11 @@ def test_doer_model_gets_one_corrective_retry_after_invalid_output():
         assert plan["actions"][0]["args"] == {"text": "retry works"}
 
     asyncio.run(body())
+
+
+def test_doer_action_why_quotes_user_words():
+    from core.roles.doer_planner import deterministic_actions
+
+    action = deterministic_actions("echo exact words", {"shell.echo"})[0]
+    assert 'User said: "echo exact words"' in action["why"]
+    assert len(action["why"]) <= 240

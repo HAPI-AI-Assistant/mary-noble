@@ -31,6 +31,21 @@ Hard rules:
 """
 
 
+def why_with_user_quote(request: str, prefix: str) -> str:
+    """BRN-033: user-initiated capability calls carry the user's words in `why` (bounded by schema)."""
+    quote = " ".join(request.strip().split())[:150]
+    text = f'{prefix} User said: "{quote}"'
+    return text[:240]
+
+
+def ensure_why_user_quote(action: dict[str, Any], request: str) -> None:
+    why = str(action.get("why") or "User-requested action.").strip()
+    quote = " ".join(request.strip().split())
+    if quote and quote.lower() not in why.lower():
+        why = why_with_user_quote(request, why[:80])
+    action["why"] = why[:240] or "User-requested action."
+
+
 def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str, Any]]:
     """Narrow P0.11 parser for the two smoke capabilities; not a general NLU layer."""
     text = request.strip()
@@ -45,7 +60,7 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
                     {
                         "capability": "shell.echo",
                         "args": {"text": payload},
-                        "why": "User explicitly asked for an echo diagnostic.",
+                        "why": why_with_user_quote(request, "Explicit echo diagnostic request."),
                     }
                 )
     if "shell.hud" in capabilities:
@@ -80,7 +95,11 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
         if args is not None:
             args["reason"] = text[:120]
             actions.append(
-                {"capability": "shell.hud", "args": args, "why": "User explicitly asked to control the HUD."}
+                {
+                    "capability": "shell.hud",
+                    "args": args,
+                    "why": why_with_user_quote(request, "Explicit HUD control request."),
+                }
             )
     return actions[:2]
 
@@ -137,6 +156,8 @@ class DoerPlanner:
                 output["mood"] = normalize_mood(output.get("mood"))
                 output.setdefault("actions", [])
                 output.pop("handoff", None)
+                for action in output["actions"]:
+                    ensure_why_user_quote(action, request)
                 validate("turn_output", output)
                 unknown = [a["capability"] for a in output["actions"] if a.get("capability") not in known]
                 if unknown:
