@@ -8,12 +8,13 @@ Last updated: `2026-12-09`
 
 ## Phase
 
-Current: **Phase 0 implementation** — P0.1–P0.10 merged on GitHub. P0.11 capabilities are implemented in PR #13; review/merge is pending. Next package after merge: P0.12 eval harness. Development sessions run locally in this repo on Adam's Mac (Q32 decided 2026-12-08).
+Current: **Phase 0 implementation** — P0.1–P0.11 merged on GitHub. Next package: P0.12 eval harness. Development sessions run locally in this repo on Adam's Mac (Q32 decided 2026-12-08).
 
 ## Next step
 
-- [ ] Review/merge PR #13 (P0.11 shell capabilities). After merge, start P0.12 eval harness from a clean branch off current `main`.
-- [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, vault location, hotkey — none blocking P0.11. Q32 decided 2026-12-08: implementation sessions run locally in this repo on Adam's Mac.
+- [ ] Optional human validation: run `Dashboard/2026-12-09_p011-manual-test-cases.md` (safe echo first; reject/hide/quit cases only when acceptable).
+- [ ] Start P0.12 eval harness from a clean branch off current `main` (P0.11 merged as PR #13).
+- [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, vault location, hotkey — none blocking P0.12. Q32 decided 2026-12-08: implementation sessions run locally in this repo on Adam's Mac.
 
 - [ ] Review `spec/17-dj-mode.md` (new, Draft v0.1) and answer Q35–Q39 (spec/16 §2); notably Q36 (taint treatment of screen descriptor) and Q39 (Spotify AI-ingestion clause). Not blocking Phase 0; DJ is Phase 2 (P2.8, spike first).
 - [ ] Review `spec/18-discord-moment-share.md` (new, Draft v0.1) and answer Q40–Q44 (spec/16 §2); notably Q40 (Discord as a new egress surface beyond Mac+Telegram) and Q41 (approval tier for screen shares). Not blocking Phase 0; proposed Phase 2.
@@ -22,7 +23,7 @@ Current: **Phase 0 implementation** — P0.1–P0.10 merged on GitHub. P0.11 cap
 
 ## Blockers
 
-- No active implementation blocker. PR #13 review/merge is the current gate. Accepted unproven edges carried forward: live approval-card clicking by a human, real speaker output heard by a human, and the SHL-T09 fullscreen/Spaces soak test. P0.11 adds three explicit unproven edges: local-model Doer planning quality, automated HUD undo, and kernel-final actuator receipts.
+- No active implementation blocker. P0.12 eval harness is the next engineering step. Accepted unproven edges carried forward: live approval-card clicking by a human, real speaker output heard by a human, and the SHL-T09 fullscreen/Spaces soak test. P0.11 adds three explicit unproven edges: local-model Doer planning quality, automated HUD undo, and kernel-final actuator receipts.
 
 ## Open questions
 
@@ -33,6 +34,7 @@ Current: **Phase 0 implementation** — P0.1–P0.10 merged on GitHub. P0.11 cap
 
 ## Recent decisions
 
+- 2026-12-09 — P0.11 MERGED (PR #13, merge commit `5a5cc1c`): Adam merged the first shell-capability slice. Local `main` is fast-forwarded to the merge. Main-branch CI for the merge commit was queued at the time of this status write ([run `48407426296`](https://github.com/HAPI-AI-Assistant/mary-noble/actions/runs/48407426296)); final PR-head CI was green before merge (run `48204429315`). Manual validation checklist created at `Dashboard/2026-12-09_p011-manual-test-cases.md`. Source: Adam merge + implementation agent.
 - 2026-12-09 — P0.11 IMPLEMENTED (PR #13, implementation head `bac4ddb`; [CI green](https://github.com/HAPI-AI-Assistant/mary-noble/actions/runs/48203478163) as run `48203478163`): first two real capabilities now pass through the kernel path end-to-end. `shell.echo` is a T0 sandboxed diagnostic; `shell.hud` is T1 HUD self-control with canonical validation, human approval, correlated bus command/outcome, and user-visible action truth. Doer planning is model-first with one corrective retry; the narrow deterministic echo/HUD parser is only a labelled degraded fallback, its uncertainty is emitted to cognition, and capability `why` values quote the user's words. `shell.hud quit` is forced to ask even if a standing order matches. Verified locally on the final tree: ruff/format/spec/schema checks pass, Python suite 438 passed/2 skipped/2 xfailed, shell tests 22/22, npm audit 0. Swift approver/helper gates are green in CI; local approver tests previously passed with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Real-Mac smoke after the model-first change: typed echo executed, HUD move produced an approval card, CDP clicked the real renderer approve button, the shell executed `move bottom_right`, and cognition showed success; screenshot `.runtime/p011-smoke.png`. Honest limits: both smoke actions used deterministic fallback because the local Doer model produced no executable plan; no human manually clicked the card; automated HUD undo is absent; kernel receipts prove approval/worker success but do not yet record final shell actuator outcome; capability activation does not yet run each capability's own tests inside the sandbox; kernel cancellation/replanning remains incomplete. Source: implementation agent.
 - 2026-12-09 — SHELL POLICY DOMAIN (human gate): Adam answered the P0.11 popup with **“Enabled T1 domain”**, so the spec policy now enables `shell.*` at max T1. No standing order was created; every real HUD action still asks a human. The dev-runtime policy migration is a development convenience, not a new production policy-approval mechanism. Source: Adam popup decision + implementation agent.
 - 2026-12-09 — P0.10 MERGED (PR #12, merge commit `0d3b5c6`): Adam manually opened the shell, sent `hi`, and observed a real answer (“so far so good”); final PR head `fb2e867` CI was green before merge (GitHub Actions run `48192545301`). Typed-chat shell is now on `main` with the post-review privacy/voice-loop hardening. Accepted carried-forward limits: live approval-card click not human-tested, real speaker playback not heard, SHL-T09 fullscreen/Spaces soak still manual. Source: Adam manual test + implementation agent.
