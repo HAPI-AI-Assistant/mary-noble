@@ -1,4 +1,4 @@
-"""P0.7 bus contract tests: auth, hello, typed command path, replay, origin and overflow-facing behavior."""
+"""P0.7 bus contract tests (ARC-T05/ARC-T06): auth, hello, typed commands, replay, origin, overflow behavior."""
 
 import asyncio
 import json

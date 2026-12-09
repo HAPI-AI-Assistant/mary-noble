@@ -323,7 +323,7 @@ def test_ker_t12_worker_network_is_binary():
 # --- KER-T13 ----------------------------------------------------------------------------------------------------
 
 
-def test_ker_t13_worker_timeout_is_enforced():
+def test_ker_t13_worker_timeout_is_enforced():  # also CAP-T05: worker exceeding timeout killed, audit correct
     async def body():
         async with booted() as b:
             loop = asyncio.get_running_loop()

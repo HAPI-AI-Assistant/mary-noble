@@ -20,7 +20,7 @@ def test_echo_roundtrip():
     assert asyncio.run(mod.run(Ctx(), {"text": "hello"})) == {"echo": "hello"}
 
 
-def test_echo_dry_run_reports_summary():
+def test_echo_dry_run_reports_summary():  # CAP-T04: dry-run creates nothing, returns summary
     ctx = Ctx(dry=True)
     assert asyncio.run(mod.run(ctx, {"text": "abc"})) == {"echo": "abc"}
     assert "would echo" in ctx.summary
