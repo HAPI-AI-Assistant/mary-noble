@@ -37,6 +37,8 @@ Phases P0–P5 as concrete work packages (WP): what each contains, what it depen
 
 P0.11 smoke: echo executes as a safe diagnostic capability; `shell.hud` validates/canonicalizes a command, asks at T1 when no standing order exists, approval leads to a bus `ui.hud.command`, and the shell `ui.hud.outcome` is visible in the cognition/audit path. CAP-T02 is intentionally **not** part of P0.11: the dentist calendar end-to-end remains P1.2, where real EventKit write/undo exists.
 
+P0.12 scope evidence (observed 2026-12-09, first human test): llama3.2:3b twice produced a schema-valid but semantically wrong plan for explicit move requests — "move the hud to the center of the screen" and "move the hud to the bottom right" both executed as a no-op `show`. Schema validity is not semantic fidelity: the eval harness needs a planner eval that checks correct capability **and** correct action/args for explicit action phrasings, including the center/corner presets. Until that eval exists, planner quality claims are anecdote.
+
 Exit criteria P0: **SPEC §20.3-lite** — you can chat with latency budget met, actions all flow through kernel with audit, approvals work on Mac, `face explain/undo` work, eval harness exists.
 
 ## 4. Phase 1 — Useful life assistant (MVP)

@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 const shell = globalThis.faceShell || null;
 const playback = new PlaybackController();
 const approvals = new Map();
+let preOfflineStatus = null;
 let indicators = initialIndicatorState();
 let client = null;
 let mood = "neutral";
@@ -312,11 +313,25 @@ async function bootBus() {
     token,
     onEvent: handleBusEvent,
     onState: (s) => {
-      if (s.state === "connected") conn("link: established");
-      else if (s.state === "connecting") conn("link: syncing…");
-      else if (s.state === "offline") conn("link: severed");
-      else if (s.state === "degraded") conn("link: degraded");
-      if (s.state === "offline") setState("offline");
+      const linkEl = $("link-state");
+      if (s.state === "connected") {
+        conn("link: established");
+        if (linkEl) linkEl.textContent = "online";
+        if (indicators.status === "offline") setState(preOfflineStatus || "idle");
+      } else if (s.state === "connecting") {
+        conn("link: syncing…");
+        if (linkEl) linkEl.textContent = "syncing";
+      } else if (s.state === "offline") {
+        conn("link: severed");
+        if (linkEl) linkEl.textContent = "offline";
+      } else if (s.state === "degraded") {
+        conn("link: degraded");
+        if (linkEl) linkEl.textContent = "degraded";
+      }
+      if (s.state === "offline" && indicators.status !== "offline") {
+        preOfflineStatus = indicators.status;
+        setState("offline");
+      }
     },
   });
   client.connect();
