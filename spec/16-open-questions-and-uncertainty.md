@@ -132,6 +132,7 @@ SPEC.md is not edited by this directory; these are for you to rule on.
 | T4 | SPEC §11 lists "Browser panels (HOVER)" as Phase 1 T1, but HOVER's control API (`127.0.0.1:8791`) is unauthenticated | SPEC §11, Hover/AGENTS.md | `hover.browser` must add a shared-secret header in HOVER before Phase 1 ships (14) |
 | T5 | SPEC §6 S3 puts wake word in Phase 5 yet §5.5 barge-in/voice loop is Phase 0 | SPEC §17 | Barge-in via push-to-talk first; wake word later (04) |
 | T6 | SPEC §9 says standing order makes T1 auto; §8.2.8 says probation runs T1 as T2 — consistent, but an auto-merge-lane change to a *probation* capability is ambiguous | SPEC §8.2/§8.3 | auto-merge never applies to capabilities still in probation (08) |
+| T7 | `shell.hud` is declared T1/reversible, but correct automated undo needs pre-action shell bounds/mode/visibility in the receipt and actuator outcomes are not yet written back into kernel action records | 07 §4.1 vs CAP-020 and the P0.11 bus-actuator design | either build shell-state receipts + an actuator-outcome kernel RPC before claiming full CAP conformance, or keep P0.11 explicitly transitional with approval cards saying automatic undo is absent |
 
 ## 5. How this file is maintained
 
