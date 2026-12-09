@@ -447,6 +447,15 @@ class Core:
                 trust="own_memory",
                 sens="personal",
             )
+        for uncertainty in (plan.get("uncertainty") or [])[:8]:
+            await self.bus.emit(
+                "turn.uncertainty",
+                uncertainty,
+                conv=task.conv,
+                turn=task.turn,
+                trust="own_memory",
+                sens="personal",
+            )
         actions = plan.get("actions") or []
         if not actions:
             return str(plan.get("say") or "No matching capability is available yet.")[:600]

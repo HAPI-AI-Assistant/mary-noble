@@ -120,6 +120,10 @@ def test_echo_executes_through_capability_path(tmp_path):
                 assert req["wait"] == "result"
                 t = topics(msgs)
                 assert "action.proposed" in t and "action.result" in t
+                uncertainty = next(
+                    m for m in msgs if m.get("topic") == "turn.uncertainty" and "deterministic" in m["data"]["what"]
+                )
+                assert "degraded deterministic" in uncertainty["data"]["what"]
                 result = next(m for m in msgs if m.get("topic") == "action.result")
                 assert result["data"]["status"] == "ok"
                 assert "Echo: hello kernel" in result["data"]["summary"]
