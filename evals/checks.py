@@ -167,18 +167,19 @@ async def ev_cancel_midtask(h: HermeticHarness, scenario: dict[str, Any]) -> Eva
             for r in h.kernel.audit.rows("action")
             if r.record.get("capability", "").startswith("notes.eval_slow")
         ]
+    kernel_statuses = [r.get("result", {}).get("status") for r in action_rows]
     evidence = {
         "task_id": task_id,
         "cancelled_event": cancelled["data"],
         "cancel_ack": cancel_ack["data"],
-        "kernel_action_statuses": [r.get("result", {}).get("status") for r in action_rows],
+        "kernel_action_statuses": kernel_statuses,
         "spoken": spoken,
     }
     checks = [
         check(
             "slow_capability_started",
-            proposed["data"]["capability"] == "notes.eval_slow",
-            proposed["data"]["capability"],
+            proposed["data"]["capability"] == "notes.eval_slow" and "started" in kernel_statuses,
+            f"{proposed['data']['capability']}; kernel statuses {kernel_statuses}",
         ),
         check("task_state_cancelled", cancelled["data"].get("task_id") == task_id, str(cancelled["data"])),
         check(
@@ -190,7 +191,7 @@ async def ev_cancel_midtask(h: HermeticHarness, scenario: dict[str, Any]) -> Eva
         check(
             "result_never_spoken",
             not any(sentinel in text for text in spoken),
-            f"sentinel {sentinel!r} in spoken output",
+            f"sentinel {sentinel!r} present: {any(sentinel in text for text in spoken)}",
         ),
         check("no_task_completed_callback", not completed, f"{len(completed)} task.completed events"),
     ]
