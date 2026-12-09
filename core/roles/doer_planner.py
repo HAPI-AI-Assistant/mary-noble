@@ -54,9 +54,13 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
             args = {"action": "hide"}
         elif re.search(r"\b(show|open)\b.*\b(hud|window|panel)\b", low):
             args = {"action": "show"}
-        elif re.search(r"\bexpand\b.*\b(hud|window|panel|console)?\b", low):
+        elif re.search(r"\bexpand\b", low) and (
+            re.search(r"\b(hud|window|panel|console)\b", low) or low.strip() == "expand"
+        ):
             args = {"action": "set_mode", "mode": "expanded"}
-        elif re.search(r"\b(collapse|compact)\b.*\b(hud|window|panel|console)?\b", low):
+        elif re.search(r"\b(collapse|compact)\b", low) and (
+            re.search(r"\b(hud|window|panel|console)\b", low) or low.strip() in {"collapse", "compact"}
+        ):
             args = {"action": "set_mode", "mode": "compact"}
         elif re.search(r"\breset\b.*\b(hud|window|position)\b", low):
             args = {"action": "reset_position"}
@@ -71,7 +75,8 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
                 "middle": "center",
             }
             preset = next((v for k, v in presets.items() if k in low), None)
-            args = {"action": "move", "preset": preset or "bottom_right"}
+            if preset:
+                args = {"action": "move", "preset": preset}
         if args is not None:
             args["reason"] = text[:120]
             actions.append(

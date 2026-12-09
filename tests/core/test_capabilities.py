@@ -178,3 +178,16 @@ def test_hud_command_is_emitted_and_outcome_correlates(tmp_path):
             await core.stop()
 
     asyncio.run(body())
+
+
+def test_deterministic_parser_does_not_invent_move_target_or_expand_context():
+    from core.roles.doer_planner import deterministic_actions
+
+    caps = {"shell.echo", "shell.hud"}
+    assert deterministic_actions("move the hud", caps) == []
+    assert deterministic_actions("expand my notes", caps) == []
+    assert deterministic_actions("expand the hud", caps)[0]["args"] == {
+        "action": "set_mode",
+        "mode": "expanded",
+        "reason": "expand the hud",
+    }
