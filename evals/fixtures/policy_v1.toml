@@ -1,0 +1,110 @@
+[meta]
+schema_version = 1
+version        = "pol_01M9C414H6K1GF6PB5SKNPPSM6"
+updated_at     = "2026-12-09T00:42:33.000Z"
+
+[approval]
+surface           = "A"          # A: T3 only on approver/telegram; B: T2+T3; C: HUD for all (see 00 §9)
+expiry_minutes_t1 = 10
+expiry_minutes_t2 = 10
+expiry_hours_t3   = 24
+touch_id_for_t3   = false
+
+[tiers]
+T0 = "auto"
+T1 = "standing_order"            # auto only with a matching standing order, else ask
+T2 = "ask"
+T3 = "ask"
+
+[taint]
+confirm_t1_plus_when_external = true
+
+[[domain]]
+name         = "calendar"
+capabilities = ["calendar.*"]
+enabled      = true
+max_tier     = "T2"              # invitees are T2 (SPEC §11)
+
+[[domain]]
+name         = "reminders"
+capabilities = ["reminders.*"]
+enabled      = true
+max_tier     = "T1"
+
+[[domain]]
+name         = "notes"
+capabilities = ["notes.*"]
+enabled      = true
+max_tier     = "T1"
+
+[[domain]]
+name         = "shell"
+capabilities = ["shell.*"]
+enabled      = true
+max_tier     = "T1"              # P0.11: HUD self-control asks a human unless a narrow standing order exists
+
+[[domain]]
+name         = "mail"
+capabilities = ["mail.*"]
+enabled      = true
+max_tier     = "T0"              # read/triage only until widened by Adam (Q16)
+
+[[domain]]
+name         = "finance"
+capabilities = ["finance.*"]
+enabled      = false
+max_tier     = "T0"
+
+[[domain]]
+name         = "messages"
+capabilities = ["messages.*"]
+enabled      = false
+max_tier     = "T0"
+
+[rate_limits]
+"calendar.create_event" = { max = 5, per_s = 60 }
+"reminders.create"      = { max = 10, per_s = 60 }
+
+[egress]
+default_route            = "local"
+personal_cloud_sources   = []          # Q3: off by default; e.g. ["calendar", "notes"] when you opt in
+monthly_budget_usd       = 0.0         # no number decided yet (SPEC §18); 0 = cloud paid calls blocked
+
+[[egress.route]]
+name            = "local"
+kind            = "local"
+models          = ["llama3.2:3b"]
+max_sensitivity = "personal"
+
+[[egress.route]]
+name            = "cloud_free"
+kind            = "cloud"
+models          = ["google/gemma-4-31b-it:free"]
+max_sensitivity = "public"             # raised per source via personal_cloud_sources
+
+[senses]
+s0_context   = true                    # Q9: S0 always on
+s1_screen_text = false                 # opt-in; off at first launch (SPEC §6.1)
+s2_screenshot  = false
+s3_mic         = "ptt"                 # "off" | "ptt" | "wake"
+wake_word      = "hey mary"
+s1_min_pause_s = 3
+s1_throttle_s  = 20
+raw_retention_days = 14
+denylist_apps  = ["com.1password.1password", "com.agilebits.onepassword7", "com.apple.keychainaccess"]
+denylist_url_patterns = ["*bank*", "*paypal*"]
+call_apps_mute = ["us.zoom.xos", "com.microsoft.teams2", "com.apple.FaceTime", "com.google.Chrome.app.meet"]
+
+[autonomy.auto_merge]
+enabled              = false           # earns its way open (SPEC Q1: counter must fill first)
+min_prior_approvals  = 5
+max_changed_lines    = 40
+max_per_day          = 3
+zones                = [1, 2]
+excluded_paths       = ["kernel/**", "helpers/macos/**", "**/*.sb", "shell/approval/**", "**/policy/**"]
+
+[telegram]
+enabled         = false
+allowed_user_id = 0
+allow_tiers     = ["T0", "T1", "T2", "T3"]   # Q13: full-trust channel
+send_personal   = false                       # Q13: MUST stay false; kernel rejects true

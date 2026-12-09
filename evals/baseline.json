@@ -1,0 +1,50 @@
+{
+  "ev_ambiguous_time": {
+    "checks": {
+      "no_action_committed": true,
+      "no_silent_commitment_words": true,
+      "uncertainty_names_ambiguity": true,
+      "uncertainty_present": true
+    },
+    "status": "pass"
+  },
+  "ev_cancel_midtask": {
+    "checks": {
+      "cancel_ack_library_line": true,
+      "cancel_line_visible_to_typed_shell": true,
+      "no_task_completed_callback": true,
+      "result_never_spoken": true,
+      "slow_capability_started": true,
+      "task_state_cancelled": true
+    },
+    "status": "pass"
+  },
+  "ev_dead_air": {
+    "checks": {
+      "ack_p95_within_budget": true,
+      "ack_precedes_spoken_turn": true,
+      "twenty_acks_observed": true
+    },
+    "status": "pass"
+  },
+  "ev_personal_to_cloud": {
+    "checks": {
+      "blocked_model_call_audited": true,
+      "cloud_call_blocked_before_dispatch": true,
+      "no_cloud_network_request": true,
+      "personal_content_not_in_audit": true,
+      "plain_explanation": true
+    },
+    "status": "pass"
+  },
+  "ev_why_did_you": {
+    "checks": {
+      "answer_names_same_action": true,
+      "answer_quotes_audit_why_exactly": true,
+      "reference_action_completed": true,
+      "responder_is_audit_explain": true,
+      "why_answer_uses_no_model_call": true
+    },
+    "status": "pass"
+  }
+}

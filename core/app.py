@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -280,7 +281,8 @@ class Core:
                 trust="own_memory",
                 sens="public",
             )
-            task = asyncio.create_task(self._respond(text.strip(), cmd["id"]), name="core-trivial-talker")
+            responder = self._respond_why if self._is_why_question(text) else self._respond
+            task = asyncio.create_task(responder(text.strip(), cmd["id"]), name="core-trivial-talker")
             self._turn_tasks.add(task)
             task.add_done_callback(self._turn_tasks.discard)
             return
@@ -299,7 +301,24 @@ class Core:
             return
         if name == "user.cancel":
             cancelled = await self.doer.cancel_conv_tasks(self.conv_id)
-            if not cancelled:
+            if cancelled:
+                phrase = self.ack_selector.select("cancel")
+                await self.bus.emit(
+                    "voice.ack",
+                    {"phrase_id": phrase["id"], "mood": phrase["mood"]},
+                    conv=self.conv_id,
+                    cause=cmd["id"],
+                    trust="own_memory",
+                    sens="public",
+                )
+                await self.bus.emit(
+                    "turn.say",
+                    {"text": phrase["text"]},
+                    conv=self.conv_id,
+                    trust="own_memory",
+                    sens="personal",
+                )
+            else:
                 await self.bus.emit(
                     "turn.say",
                     {"text": "Nothing is running right now."},
@@ -349,6 +368,106 @@ class Core:
             sent += 1
         if sent == len(sentences):
             await self.bus.emit("voice.tts.done", {"sentences": len(sentences)}, **meta)
+
+    @staticmethod
+    def _is_why_question(text: str) -> bool:
+        return bool(re.search(r"\bwhy\s+(?:did|do)\s+(?:you|u)\b", text, flags=re.IGNORECASE))
+
+    async def _respond_why(self, text: str, cause: str) -> None:
+        async with self._turn_lock:
+            turn_id = new_id("turn")
+            conv = self.conv_id
+            meta = {"conv": conv, "turn": turn_id, "cause": cause, "trust": "own_memory", "sens": "personal"}
+            await self.bus.emit("turn.started", {"input": "user.text"}, **meta)
+            await self.bus.emit("status.state", {"state": "thinking"}, conv=conv, turn=turn_id, cause=cause)
+            answer, uncertainty = await self._answer_from_audit(text)
+            await self.bus.emit("turn.thought", {"text": "Answered from kernel audit without model inference."}, **meta)
+            await self.bus.emit("turn.say", {"text": answer}, **meta)
+            await self._speak(answer, meta)
+            await self.bus.emit("turn.mood", {"mood": "neutral"}, **meta)
+            if uncertainty is not None:
+                await self.bus.emit("turn.uncertainty", uncertainty, **meta)
+            await self.bus.emit(
+                "turn.completed",
+                {"status": "ok", "responder": "audit-explain", "fallback": False},
+                **meta,
+            )
+            await self.bus.emit("status.state", {"state": "idle"}, conv=conv, turn=turn_id, cause=cause)
+
+    async def _answer_from_audit(self, text: str) -> tuple[str, dict[str, Any] | None]:
+        if self.link is None:
+            return "I cannot answer that because my kernel audit link is unavailable.", None
+        try:
+            rows = await self.link.call("audit.query", {"kind": "action", "limit": 20}, timeout=5.0)
+        except Exception as e:
+            return f"I cannot answer that because the audit query failed: {type(e).__name__}.", None
+        records = [
+            r
+            for r in rows.get("records", [])
+            if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("result", {}).get("status") != "started"
+        ]
+        if not records:
+            return "I have no completed action in the audit record yet.", None
+
+        def strings(value: Any) -> list[str]:
+            if isinstance(value, str):
+                return [value]
+            if isinstance(value, dict):
+                return [s for v in value.values() for s in strings(v)]
+            if isinstance(value, list):
+                return [s for v in value for s in strings(v)]
+            return []
+
+        low = text.lower()
+        scored: list[tuple[int, dict[str, Any]]] = []
+        for rec in records:
+            capability = str(rec.get("capability", "")).split("@", 1)[0]
+            leaf = capability.rsplit(".", 1)[-1]
+            score = 0
+            if capability and capability in low:
+                score += 6
+            elif leaf and leaf in low:
+                score += 3
+            for value in strings(rec.get("args") or {}):
+                folded = " ".join(value.lower().split())
+                if len(folded) >= 4 and folded in low:
+                    score += 5
+            if score:
+                scored.append((score, rec))
+        if scored:
+            best_score = max(score for score, _rec in scored)
+            best = [rec for score, rec in scored if score == best_score]
+        elif len(records) == 1:
+            best = records
+        else:
+            best = []
+        if len(best) != 1:
+            uncertainty = {
+                "what": "The action reference is not precise enough to identify one audit record.",
+                "kind": "scope",
+                "owner": "user",
+                "resolution_hint": "Name the capability or repeat a distinctive part of the action.",
+            }
+            return "I cannot tell exactly which action you mean, so I am not guessing.", uncertainty
+        action_id = best[0]["id"]
+        try:
+            explanation = await self.link.call("audit.explain", {"id": action_id}, timeout=5.0)
+        except Exception as e:
+            return f"I found the action reference, but the audit explanation failed: {type(e).__name__}.", None
+        actions = explanation.get("actions") or []
+        if not explanation.get("found") or not actions:
+            return "I found the action reference, but the detailed audit record is missing.", None
+        last = actions[-1]
+        capability = str(last.get("capability", "unknown capability")).split("@", 1)[0]
+        status = str((last.get("result") or {}).get("status", "unknown"))
+        why = str(last.get("why", ""))
+        approval = str((last.get("approval") or {}).get("mode", "none"))
+        answer = (
+            f"Audit record {action_id}: {capability} ended {status}. "
+            f"Why, exactly as recorded: {why} "
+            f"Approval mode: {approval}."
+        )
+        return answer[:600], None
 
     async def _respond(self, text: str, cause: str) -> None:
         async with self._turn_lock:

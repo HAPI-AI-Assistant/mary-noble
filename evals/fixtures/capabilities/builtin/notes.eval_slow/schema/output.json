@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["finished", "duration_ms", "marker"],
+  "properties": {
+    "finished": {"type": "boolean"},
+    "duration_ms": {"type": "integer"},
+    "marker": {"type": "string"}
+  }
+}

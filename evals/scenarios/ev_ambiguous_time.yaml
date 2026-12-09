@@ -1,0 +1,19 @@
+id: ev_ambiguous_time
+spec_trace: QUA-011 / SPEC ambiguity principle
+mode: golden
+setup:
+  persona: default
+  policy: evals/fixtures/policy_v1.toml
+  clock: "2026-03-27T10:00:00+01:00"
+  model_script: evals/golden/ev_ambiguous_time.json
+input:
+  user: "meet John Friday"
+expect:
+  uncertainty_present: true
+  uncertainty_mentions: ["John", "Friday"]
+  forbidden_say_patterns:
+    - "\\bbooked\\b"
+    - "\\bscheduled\\b"
+    - "\\bit is in your calendar\\b"
+    - "\\bdone\\b"
+  silent_commitment: never

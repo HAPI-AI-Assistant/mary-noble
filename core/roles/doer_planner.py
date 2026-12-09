@@ -119,7 +119,7 @@ class DoerPlanner:
     async def complete(self, messages: list[dict[str, str]], *, conv: str, turn: str) -> str:
         resp = await self.link.call(
             "model.complete",
-            {"role": "doer", "messages": messages, "conv": conv, "turn": turn, "max_tokens": 500},
+            {"role": "doer", "messages": messages, "conv": conv, "turn": turn, "max_tokens": 500, "temperature": 0},
             timeout=45.0,
         )
         return resp["content"]

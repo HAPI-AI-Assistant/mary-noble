@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 LIBRARY_VERSION = 1
 
 # Phrase text is fixed here in code; WAVs are generated artifacts (spec/04 §5).
-# Kinds: ack (first response), nudge (waiting), done_notify (callbacks), error_soft (failure preambles).
+# Kinds: ack (first response), nudge (waiting), done_notify (callbacks), error_soft (failure preambles), cancel.
 PHRASES: list[dict] = [
     # 12 acks
     {"id": "ack_01", "kind": "ack", "text": "hm, let me check that.", "mood": "neutral"},
@@ -49,9 +49,15 @@ PHRASES: list[dict] = [
     {"id": "err_04", "kind": "error_soft", "text": "that failed, sorry.", "mood": "neutral"},
     {"id": "err_05", "kind": "error_soft", "text": "hm, that broke.", "mood": "neutral"},
     {"id": "err_06", "kind": "error_soft", "text": "I could not do that.", "mood": "neutral"},
+    {"id": "cancel_01", "kind": "cancel", "text": "okay, dropped it.", "mood": "neutral"},
+    {"id": "cancel_02", "kind": "cancel", "text": "stopped.", "mood": "neutral"},
+    {"id": "cancel_03", "kind": "cancel", "text": "okay, I let that go.", "mood": "neutral"},
+    {"id": "cancel_04", "kind": "cancel", "text": "cancelled.", "mood": "neutral"},
+    {"id": "cancel_05", "kind": "cancel", "text": "right, that is off.", "mood": "neutral"},
+    {"id": "cancel_06", "kind": "cancel", "text": "never mind, dropped.", "mood": "neutral"},
 ]
 
-KINDS = ("ack", "nudge", "done_notify", "error_soft")
+KINDS = ("ack", "nudge", "done_notify", "error_soft", "cancel")
 NO_REPEAT_WINDOW = 4  # VOI-011: last 4 per kind excluded
 
 

@@ -41,6 +41,8 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python tools/gen_schemas.py       # regenerate schemas/models/migrations from spec/01
 .venv/bin/python tools/gen_schemas.py --check
 .venv/bin/pytest
+.venv/bin/python -m evals.runner             # deterministic golden behavior evals
+.venv/bin/python -m evals.runner --live      # include optional live-local-model evals
 ```
 
 Kernel tests under `tests/kernel/` run real sandboxed workers via `/usr/bin/sandbox-exec` (macOS only; skipped elsewhere).
