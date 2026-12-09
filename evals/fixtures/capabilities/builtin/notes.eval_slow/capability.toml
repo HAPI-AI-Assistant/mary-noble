@@ -1,0 +1,14 @@
+schema_version = 1
+id = "notes.eval_slow"
+version = "1.0.0"
+summary = "Synthetic slow no-op used only by the hermetic eval harness"
+origin = "builtin"
+risk = "T0"
+reversible = true
+supports_dry_run = false
+permissions = []
+network = []
+secrets = []
+output_sensitivity = "personal"
+output_trust = "own_memory"
+timeout_s = 8

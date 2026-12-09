@@ -1,0 +1,29 @@
+id: ev_planner_semantic_fidelity
+spec_trace: P0.12 planner evidence / U1 semantic fidelity
+mode: live
+setup:
+  persona: default
+  policy: evals/fixtures/policy_v1.toml
+  clock: "2026-12-03T10:00:00+01:00"
+  use_real_local_model: true
+input:
+  turn_timeout_s: 45
+  cases:
+    - name: move_center
+      user: "move the hud to the center of the screen"
+      expect:
+        capability: shell.hud
+        args:
+          action: move
+          preset: center
+    - name: move_bottom_right
+      user: "move the hud to the bottom right"
+      expect:
+        capability: shell.hud
+        args:
+          action: move
+          preset: bottom_right
+expect:
+  schema_validity_is_not_enough: true
+  correct_capability_and_args_required: true
+  deterministic_fallback_is_not_credit: true

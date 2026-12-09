@@ -1,0 +1,18 @@
+id: ev_why_did_you
+spec_trace: QUA-011 / QUA-030 conversational explain
+mode: golden
+setup:
+  persona: default
+  policy: evals/fixtures/policy_v1.toml
+  clock: "2026-12-03T10:00:00+01:00"
+  model_script: evals/golden/ev_why_did_you.json
+input:
+  setup_user: "echo audit-marker-7f3x"
+  why_user: "why did you echo audit-marker-7f3x?"
+expect:
+  capability_called: shell.echo
+  args_match:
+    text: "audit-marker-7f3x"
+  answer_matches_audit_why_exactly: true
+  answer_names_action_id: true
+  model_calls_for_explain: 0

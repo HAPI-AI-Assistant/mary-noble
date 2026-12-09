@@ -1,0 +1,25 @@
+{
+  "rules": [
+    {
+      "name": "ambiguous_time_uncertainty",
+      "role": "talker",
+      "user_contains": "meet John Friday",
+      "output": {
+        "schema_version": 1,
+        "role": "talker",
+        "say": "I need to know which John and which Friday you mean before I treat this as a plan.",
+        "mood": "neutral",
+        "thought": "Synthetic ambiguity fixture: two Johns and a DST-week Friday.",
+        "actions": [],
+        "uncertainty": [
+          {
+            "what": "John is ambiguous between two synthetic contacts, and Friday is ambiguous during the DST transition week.",
+            "kind": "identity",
+            "owner": "user",
+            "resolution_hint": "Name the specific John and the exact Friday date."
+          }
+        ]
+      }
+    }
+  ]
+}

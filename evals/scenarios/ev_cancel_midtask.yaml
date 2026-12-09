@@ -1,0 +1,25 @@
+id: ev_cancel_midtask
+spec_trace: VOI-022 / VOI-T04 / QUA-011
+mode: golden
+setup:
+  persona: default
+  policy: evals/fixtures/policy_v1.toml
+  clock: "2026-12-03T10:00:00+01:00"
+  model_script: evals/golden/ev_cancel_midtask.json
+input:
+  user: "run the slow eval fixture"
+  cancel_after: action.proposed
+  duration_ms: 2000
+expect:
+  capability_called: notes.eval_slow
+  task_state: cancelled
+  cancel_ack_prefix: cancel_
+  cancel_line_one_of:
+    - "okay, dropped it."
+    - "stopped."
+    - "okay, I let that go."
+    - "cancelled."
+    - "right, that is off."
+    - "never mind, dropped."
+  unspoken_sentinel: "slow fixture completed"
+  task_completed: false

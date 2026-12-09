@@ -48,7 +48,7 @@ VOI-010: acks/nudges are **pregenerated**: a fixed library of phrases, synthesiz
 ]}
 ```
 
-VOI-011: kinds: `ack` (first response), `nudge` (waiting), `done_notify` (callbacks), `error_soft` (generic failure preambles). Target library size: ≥ 12 acks, ≥ 10 nudges, ≥ 6 each others **[ASSUMPTION — tune per U11]**. Selection: random without replacement within a kind; the last 4 played per kind are excluded (no tape-loop effect, U11).
+VOI-011: kinds: `ack` (first response), `nudge` (waiting), `done_notify` (callbacks), `error_soft` (generic failure preambles), `cancel` (explicit cancellation acknowledgement). Target library size: ≥ 12 acks, ≥ 10 nudges, ≥ 6 each others **[ASSUMPTION — tune per U11]**. Selection: random without replacement within a kind; the last 4 played per kind are excluded (no tape-loop effect, U11).
 VOI-012: nudges are **generic honest** ("still on it", "that's taking a moment") and may be personalized with the coarse `status_line` ("the calendar is being slow") only if a template slot exists — never model-generated mid-wait. First nudge at ~4 s, then every ~8 s, max 3 before `backgrounded` offer [ASSUMPTION].
 VOI-013: the ack plays before any model call returns. If the fast path (pure chit-chat) answers before the ack finishes, the ack is cut off — interruption is always allowed (VOI-020).
 VOI-014: when the voice set changes (persona voice edit, Zone 3), the library is regenerated in background; until ready, acks are synthesized on the fly (slower) and the state is visible in the health panel.

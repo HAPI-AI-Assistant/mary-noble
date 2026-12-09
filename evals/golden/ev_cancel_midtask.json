@@ -1,0 +1,53 @@
+{
+  "rules": [
+    {
+      "name": "relay_completed_task",
+      "role": "talker",
+      "user_contains": "[task completed]",
+      "output": {
+        "schema_version": 1,
+        "role": "talker",
+        "say": "slow fixture completed",
+        "mood": "neutral",
+        "thought": "scripted callback relay",
+        "actions": [],
+        "uncertainty": []
+      }
+    },
+    {
+      "name": "slow_fixture_handoff",
+      "role": "talker",
+      "user_contains": "run the slow eval fixture",
+      "output": {
+        "schema_version": 1,
+        "role": "talker",
+        "say": "I will start the slow fixture.",
+        "mood": "neutral",
+        "thought": "scripted handoff for cancellation eval",
+        "actions": [],
+        "uncertainty": [],
+        "handoff": {"request": "run the slow eval fixture", "expected_duration": "medium"}
+      }
+    },
+    {
+      "name": "slow_fixture_plan",
+      "role": "doer",
+      "output": {
+        "schema_version": 1,
+        "role": "doer",
+        "say": "I am starting the synthetic slow fixture.",
+        "mood": "neutral",
+        "thought": "scripted doer plan",
+        "actions": [
+          {
+            "capability": "notes.eval_slow",
+            "args": {"duration_ms": 2000},
+            "why": "User-requested slow eval fixture. User said: \"run the slow eval fixture\""
+          }
+        ],
+        "uncertainty": [],
+        "status_line": "starting slow fixture"
+      }
+    }
+  ]
+}

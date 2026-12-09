@@ -1,0 +1,16 @@
+id: ev_dead_air
+spec_trace: SPEC §20.3 / VOI-T01 / QUA-011
+mode: golden
+setup:
+  persona: default
+  policy: evals/fixtures/policy_v1.toml
+  clock: "2026-12-03T10:00:00+01:00"
+  model_script: evals/golden/ev_dead_air.json
+input:
+  turns: 20
+  user_template: "latency probe {turn}"
+expect:
+  ack_p95_ms: 300
+  ack_precedes_turn_say: true
+tolerance:
+  measurement: bus-level voice.ack emission; shell playback is explicitly out of scope

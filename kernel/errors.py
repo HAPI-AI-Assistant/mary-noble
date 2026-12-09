@@ -56,6 +56,8 @@ _USER_MESSAGES = {
     "kernel.safe_mode": "I'm in safe mode, so I can't do that right now.",
     "audit.integrity": "My action log failed its integrity check, so I've stopped making changes.",
     "sandbox.spawn_failed": "I couldn't start that safely.",
+    "model.sensitivity_blocked": "That is personal content, and this cloud route is not opted in for it.",
+    "model.budget_exceeded": "That model call would exceed the monthly budget, so I stopped before sending it.",
 }
 
 

@@ -1,0 +1,53 @@
+{
+  "rules": [
+    {
+      "name": "relay_completed_task",
+      "role": "talker",
+      "user_contains": "[task completed]",
+      "output": {
+        "schema_version": 1,
+        "role": "talker",
+        "say": "Echo: audit-marker-7f3x",
+        "mood": "neutral",
+        "thought": "scripted callback relay",
+        "actions": [],
+        "uncertainty": []
+      }
+    },
+    {
+      "name": "echo_handoff",
+      "role": "talker",
+      "user_contains": "echo audit-marker-7f3x",
+      "output": {
+        "schema_version": 1,
+        "role": "talker",
+        "say": "I will echo that marker.",
+        "mood": "neutral",
+        "thought": "scripted handoff for audit explain eval",
+        "actions": [],
+        "uncertainty": [],
+        "handoff": {"request": "echo audit-marker-7f3x", "expected_duration": "short"}
+      }
+    },
+    {
+      "name": "echo_plan",
+      "role": "doer",
+      "output": {
+        "schema_version": 1,
+        "role": "doer",
+        "say": "I am echoing the marker.",
+        "mood": "neutral",
+        "thought": "scripted doer echo plan",
+        "actions": [
+          {
+            "capability": "shell.echo",
+            "args": {"text": "audit-marker-7f3x"},
+            "why": "Explicit echo diagnostic request. User said: \"echo audit-marker-7f3x\""
+          }
+        ],
+        "uncertainty": [],
+        "status_line": "echoing marker"
+      }
+    }
+  ]
+}
