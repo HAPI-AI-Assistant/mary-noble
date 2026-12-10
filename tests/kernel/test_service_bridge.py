@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tests.kernel.helpers import booted, needs_sandbox
+from tests.kernel.helpers import booted, grant_order, needs_sandbox, standing_order_draft
 
 REPO_CAPS = Path(__file__).resolve().parents[2] / "capabilities"
 FAKE_HELPER = Path(__file__).resolve().parents[1] / "fixtures" / "fake_helper.py"
@@ -174,5 +174,99 @@ def test_move_event_undo_restores_original_times():
             )
             (ev,) = listed["output"]["events"]
             assert ev["start"] == CREATE_ARGS["start"], "undo moved the event back to the original start"
+
+    asyncio.run(body())
+
+
+@needs_sandbox
+def test_cancel_event_roundtrip_with_snapshot_undo():
+    """cancel → event gone → undo recreates it with identical fields (CAP-T02 cancel half)."""
+
+    async def body():
+        base = real_cap_base()
+        async with booted(base=base, **boot_extra(base)) as b:
+            first = await b.execute("calendar.create_event", CREATE_ARGS, wait="none")
+            result = (await b.approve(first["approval_id"]))["result"]
+            event_id = result["output"]["id"]
+
+            cancel = await b.execute("calendar.cancel_event", {"id": event_id}, wait="none")
+            assert cancel["status"] == "pending_approval"
+            cres = (await b.approve(cancel["approval_id"]))["result"]
+            assert cres["status"] == "ok", cres.get("error")
+            assert cres["output"]["cancelled"] is True
+            assert cres["receipt"]["undo"]["available"] is True
+
+            gone = await b.execute(
+                "calendar.list_events",
+                {"start": "2026-12-10T00:00:00+01:00", "end": "2026-12-11T00:00:00+01:00"},
+                wait="result",
+            )
+            assert gone["output"]["events"] == [], "cancelled event must be gone"
+
+            undone = await b.core.call("capability.undo", {"action_id": cres["action_id"]})
+            if undone["status"] == "pending_approval":
+                undone = (await b.approve(undone["approval_id"]))["result"]
+            assert undone["status"] == "ok", undone.get("error")
+
+            back = await b.execute(
+                "calendar.list_events",
+                {"start": "2026-12-10T00:00:00+01:00", "end": "2026-12-11T00:00:00+01:00"},
+                wait="result",
+            )
+            events = back["output"]["events"]
+            assert len(events) == 1, "undo must recreate the event"
+            assert events[0]["title"] == "Dentist" and events[0]["start"] == CREATE_ARGS["start"]
+
+    asyncio.run(body())
+
+
+@needs_sandbox
+def test_cap_t08_cancel_with_invitees_escalates_to_t2():
+    """CAP-T08: the kernel's escalation probe sees has_invitees ⇒ T2 ask, even under a T1 standing order."""
+
+    async def body():
+        base = real_cap_base()
+        async with booted(base=base, **boot_extra(base)) as b:
+            # A T1 standing order that would auto-run every calendar.cancel_event.
+            await grant_order(
+                b,
+                standing_order_draft(
+                    ["calendar.cancel_event"],
+                    constraints=[{"pointer": "/id", "op": "prefix", "value": "EK-FAKE"}],
+                ),
+            )
+            assert b.kernel.helper is not None
+            seed = {
+                "op": "create_event",
+                "calendar": "Personal",
+                "start": "2026-12-10T09:00:00+01:00",
+                "end": "2026-12-10T09:30:00+01:00",
+            }
+            plain = await b.kernel.helper.call("eventkit.write", {**seed, "title": "Plain sync"})
+            invited = await b.kernel.helper.call(
+                "eventkit.write", {**seed, "title": "Invitee sync", "has_invitees": True}
+            )
+
+            # No invitees ⇒ the standing order still auto-runs (probe does not over-fire).
+            ok = await b.execute("calendar.cancel_event", {"id": plain["id"]}, wait="result")
+            assert ok["status"] == "ok", ok.get("error")
+            assert ok["output"]["cancelled"] is True
+
+            # Invitees ⇒ effective tier T2: pending approval, not auto.
+            pend = await b.execute("calendar.cancel_event", {"id": invited["id"]}, wait="none")
+            assert pend["status"] == "pending_approval"
+            apr = await b.pending(pend["approval_id"])
+            assert apr["tier"] == "T2", f"expected T2 ask, got {apr['tier']}"
+            decided = await b.approve(pend["approval_id"])
+            assert decided["result"]["status"] == "ok"
+            assert decided["result"]["output"]["had_invitees"] is True
+
+            probes = [
+                r.record
+                for r in b.kernel.audit.rows("service_call")
+                if r.record.get("probe") is True and r.record.get("capability") == "calendar.cancel_event"
+            ]
+            assert len(probes) == 2, "both cancels must have been probed before the gate"
+            assert any(p.get("result_value") is True for p in probes)
 
     asyncio.run(body())

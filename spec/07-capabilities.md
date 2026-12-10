@@ -135,7 +135,7 @@ Tier/domain per SPEC §11 and Q16 (v1 write scope = calendar, reminders, notes, 
 | `calendar.list_events` | T0 | — | range query via EventKit read |
 | `calendar.create_event` | T1 | yes (delete created event) | constraints-friendly: `calendar`, `invitees` empty-check etc. Supports `original_phrase`+`tz` (ARC-040) |
 | `calendar.move_event` | T1 | yes | needs event ref |
-| `calendar.cancel_event` | T1 | yes-ish (recreate from receipt data) | invitees on the event ⇒ forced T2 **per-call upgrade**: kernel upgrades tier when args contain invitees [ASSUMPTION — mechanism: manifest `tier_upgrades` rule, schema addition noted in 16] |
+| `calendar.cancel_event` | T1 | yes-ish (recreate from receipt data) | invitees on the event ⇒ forced T2 **per-call upgrade**: the kernel runs the manifest `escalation_probe` (DAT-111) — `eventkit.read kind=event` before the gate; `has_invitees` ⇒ effective T2. Decided 2026-12-10 (was spec/16 E2 open item) |
 | `calendar.invite` | T2 | no | always asks |
 
 ### 4.4 `reminders.*` — domain reminders

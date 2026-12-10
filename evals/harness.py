@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import os
+import shlex
 import shutil
 import socket
 import sys
@@ -23,13 +24,15 @@ from websockets.asyncio.client import connect
 import kernel.gateway as gateway_module
 from core.bus import PROTOCOL
 from core.schemas import new_id
+from kernel import face_schemas as fs
 from kernel.kernel import Kernel, KernelPaths
-from kernel.rpc import RpcClient
+from kernel.rpc import RpcClient, RpcClientError
 
 REPO = Path(__file__).resolve().parents[1]
 EVALS = REPO / "evals"
 FIXTURE_CAPS = EVALS / "fixtures" / "capabilities"
 DEFAULT_POLICY = EVALS / "fixtures" / "policy_v1.toml"
+FAKE_HELPER = REPO / "tests" / "fixtures" / "fake_helper.py"
 
 
 def free_port() -> int:
@@ -265,6 +268,7 @@ class HermeticHarness:
     model_server: ScriptedModelServer | None = None
     _env_old: dict[str, str | None] = field(default_factory=dict)
     _urls_old: tuple[str, str] | None = None
+    _auto_approve_task: asyncio.Task[None] | None = None
 
     async def __aenter__(self) -> HermeticHarness:
         await self.start()
@@ -330,6 +334,7 @@ class HermeticHarness:
         os.environ.pop("FACE_BRAIN_OFF", None)
         os.environ["FACE_VOICE_OFF"] = "1"
         frozen = frozen_kernel_ts(self.scenario.get("setup", {}).get("clock", "2026-12-03T10:00:00+01:00"))
+        helper_binary = self._fake_helper_binary() if self.scenario.get("setup", {}).get("fake_eventkit") else None
         self.kernel = Kernel(
             self.paths,
             clock=lambda: frozen,
@@ -337,6 +342,7 @@ class HermeticHarness:
             spawn_core=True,
             bus_port=free_port(),
             python_exe=sys.executable,
+            helper_binary=helper_binary,
         )
         await self.kernel.start()
         assert self.kernel.core_supervisor is not None
@@ -347,6 +353,8 @@ class HermeticHarness:
         cr, cw = await asyncio.open_connection(sock=core_sock)
         self.core_rpc = RpcClient(cr, cw)
         self.bus = await self._connect_bus()
+        if self.scenario.get("setup", {}).get("auto_approve"):
+            self._auto_approve_task = asyncio.create_task(self._auto_approve_loop(), name="eval-auto-approve")
 
     async def _connect_bus(self) -> BusTap:
         assert self.paths is not None and self.kernel is not None and self.kernel.core_supervisor is not None
@@ -365,7 +373,49 @@ class HermeticHarness:
         stderr = self.kernel.core_supervisor.stderr_tail[-800:]
         raise AssertionError(f"supervised core bus did not start: {last_error}; core stderr: {stderr}")
 
+    def _fake_helper_binary(self) -> Path:
+        """Shell wrapper around tests/fixtures/fake_helper.py — same pattern as test_service_bridge."""
+        assert self.base is not None
+        wrapper = self.base / "fake-helper"
+        wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(FAKE_HELPER))} "$@"\n')
+        wrapper.chmod(0o755)
+        return wrapper
+
+    async def _auto_approve_loop(self) -> None:
+        """Scenario `auto_approve`: answer every pending approval like a human clicking yes.
+
+        This is the honest simulation of the approval surface (spec/12): the kernel still runs the
+        full ask → nonce/hash → decide → execute path; only the finger on the button is scripted.
+        """
+        assert self.ui is not None
+        while True:
+            try:
+                pending = (await self.ui.call("approval.list_pending")).get("pending") or []
+                for apr in pending:
+                    decision = {
+                        "schema_version": 1,
+                        "approval_id": apr["id"],
+                        "nonce": apr["nonce"],
+                        "payload_hash": apr["payload_hash"],
+                        "decision": "approve",
+                        "channel": "cli",
+                        "decided_by": "eval-auto-approve",
+                        "decided_at": fs.now_ts(),
+                    }
+                    try:
+                        await self.ui.call("approval.respond", decision)
+                    except (RpcClientError, ConnectionError):
+                        pass  # decided or expired between list and respond
+            except (RpcClientError, ConnectionError, OSError):
+                pass  # kernel mid-restart: keep polling
+            await asyncio.sleep(0.05)
+
     async def stop(self) -> None:
+        if self._auto_approve_task is not None:
+            self._auto_approve_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._auto_approve_task
+            self._auto_approve_task = None
         if self.bus is not None:
             await self.bus.close()
         if self.core_rpc is not None:

@@ -345,6 +345,7 @@ Every Talker and Doer turn yields one `TurnOutput`. Legacy mapping: `text`→`sa
 | DAT-024 | `output_trust` declares how the **kernel labels what the capability returns**. Anything that returns web/mail/message/screen text MUST declare `external`. A mismatch found in review blocks activation. |
 | DAT-025 | `origin = "generated"` capabilities start in **probation**: they run at one tier higher (T1 acts as T2) for `probation_uses` uses (default 5 **[ASSUMPTION]**), recorded in the manifest *state* file, not the manifest itself. |
 | DAT-026 | `supports_dry_run = true` is required for any capability with `risk ∈ {T1,T2}` that is intended for standing orders. |
+| DAT-111 | `escalation_probe` (optional) declares a **kernel-side** pre-flight service read executed before the gate decides: the kernel calls `service` with `{kind, id: args[id_arg]}` and inspects `result_field` on the returned object. When the field equals `equals` (default `true`), the call's effective tier rises to at least `to_tier` — this is the CAP-T08 mechanism (spec/07 §4.3, spec/16 E2): invitees on the event are a property of the event, not of the args, so only the kernel can enforce it. A failed probe escalates the same way (fail closed). Undo views never probe. |
 
 <!-- schema:capability_manifest -->
 ```json
@@ -390,6 +391,18 @@ Every Talker and Doer turn yields one `TurnOutput`. Legacy mapping: `text`→`sa
       "properties": { "max": { "type": "integer", "minimum": 1 }, "per_s": { "type": "integer", "minimum": 1 } }
     },
     "supports_dry_run": { "type": "boolean", "default": false },
+    "escalation_probe": {
+      "type": "object", "additionalProperties": false,
+      "required": ["service", "kind", "id_arg", "result_field", "to_tier"],
+      "properties": {
+        "service": { "enum": ["eventkit.read"] },
+        "kind": { "type": "string", "maxLength": 40 },
+        "id_arg": { "type": "string", "maxLength": 60 },
+        "result_field": { "type": "string", "maxLength": 60 },
+        "equals": {},
+        "to_tier": { "$ref": "common.json#/$defs/CapTier" }
+      }
+    },
     "output_sensitivity": { "enum": ["personal", "public"], "default": "personal" },
     "output_trust": { "enum": ["user", "own_memory", "external"], "default": "own_memory" },
     "probation_uses": { "type": "integer", "minimum": 0, "maximum": 50 },

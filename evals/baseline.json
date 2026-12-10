@@ -19,6 +19,17 @@
     },
     "status": "pass"
   },
+  "ev_dentist_thursday": {
+    "checks": {
+      "action_completed_ok": true,
+      "correct_args_proposed": true,
+      "correct_capability_proposed": true,
+      "event_exists_in_calendar": true,
+      "receipt_present": true,
+      "undo_roundtrip": true
+    },
+    "status": "pass"
+  },
   "ev_dead_air": {
     "checks": {
       "ack_p95_within_budget": true,

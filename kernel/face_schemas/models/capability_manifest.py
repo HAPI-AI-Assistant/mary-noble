@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
@@ -62,6 +62,10 @@ class RateLimit(BaseModel):
     per_s: Annotated[int, Field(ge=1)]
 
 
+class Service1(Enum):
+    eventkit_read = "eventkit.read"
+
+
 class OutputSensitivity(Enum):
     personal = "personal"
     public = "public"
@@ -88,6 +92,18 @@ class Generated(BaseModel):
     proposal: Annotated[str, Field(pattern="^wsp_[0-9A-HJKMNP-TV-Z]{26}$")]
 
 
+class EscalationProbe(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    service: Service1
+    kind: Annotated[str, Field(max_length=40)]
+    id_arg: Annotated[str, Field(max_length=60)]
+    result_field: Annotated[str, Field(max_length=60)]
+    equals: Any | None = None
+    to_tier: common.CapTier
+
+
 class CapabilityManifest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -108,6 +124,7 @@ class CapabilityManifest(BaseModel):
     timeout_s: Annotated[float | None, Field(gt=0.0, le=600.0)] = 30
     rate_limit: RateLimit | None = None
     supports_dry_run: bool | None = False
+    escalation_probe: EscalationProbe | None = None
     output_sensitivity: OutputSensitivity | None = "personal"
     output_trust: OutputTrust | None = "own_memory"
     probation_uses: Annotated[int | None, Field(ge=0, le=50)] = None

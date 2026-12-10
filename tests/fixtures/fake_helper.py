@@ -60,7 +60,7 @@ class Store:
                 "end": p["end"],
                 "all_day": bool(p.get("all_day", False)),
                 "location": p.get("location"),
-                "has_invitees": False,
+                "has_invitees": bool(p.get("has_invitees", False)),
             }
             return {"id": eid, "created": True}
         if op == "move_event":
@@ -82,7 +82,12 @@ class Store:
             return {"calendars": [{"id": "fake-cal", "title": "Personal", "writable": True}]}
         if p.get("kind") == "events":
             return {"events": sorted(self.events.values(), key=lambda e: e["start"])}
-        raise ValueError("kind must be calendars|events")
+        if p.get("kind") == "event":
+            ev = self.events.get(p.get("id"))
+            if ev is None:
+                raise ValueError("no such event")
+            return {"event": dict(ev)}
+        raise ValueError("kind must be calendars|events|event")
 
 
 def serve_act(fd):
