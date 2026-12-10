@@ -63,9 +63,14 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
                         "why": why_with_user_quote(request, "Explicit echo diagnostic request."),
                     }
                 )
+    panel_req = re.search(r"\bopen\b(?:\s+\w+)?\s+panel(?:\s+with|\s+for)?\s*(.*)$", low) or re.search(
+        r"\b(?:open|show)\s+(.+?)\s+in\s+a\s+panel\b", low
+    )
     if "shell.hud" in capabilities:
         args: dict[str, Any] | None = None
-        if re.search(r"\b(hide|close)\b.*\b(hud|window|panel)\b", low):
+        if panel_req:
+            pass  # web-panel request, not HUD visibility
+        elif re.search(r"\b(hide|close)\b.*\b(hud|window|panel)\b", low):
             args = {"action": "hide"}
         elif re.search(r"\b(show|open)\b.*\b(hud|window|panel)\b", low):
             args = {"action": "show"}
@@ -101,6 +106,26 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
                     "why": why_with_user_quote(request, "Explicit HUD control request."),
                 }
             )
+    if "shell.panel" in capabilities:
+        m = panel_req
+        if m:
+            target = m.group(1).strip().strip("\"'.")[:200]
+            # articles are filler, not content: 'open a panel with the weather' -> 'weather'
+            target = re.sub(r"^(?:a|an|the)\s+", "", target).strip() or target
+            if target:
+                if re.match(r"^[\w.-]+\.[a-z]{2,}(/\S*)?$", target):
+                    url = target if "://" in target else f"https://{target}"
+                else:
+                    from urllib.parse import quote_plus
+
+                    url = f"https://www.google.com/search?q={quote_plus(target)}"
+                actions.append(
+                    {
+                        "capability": "shell.panel",
+                        "args": {"action": "open", "url": url},
+                        "why": why_with_user_quote(request, "Explicit panel open request."),
+                    }
+                )
     return actions[:2]
 
 
