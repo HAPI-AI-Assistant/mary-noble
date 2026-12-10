@@ -245,8 +245,8 @@ class BusServer:
         headers["Cache-Control"] = "no-cache"
         headers["Content-Length"] = str(len(body))
         headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-            "media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; "
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-irxSIB093WnVJkYP0VE3H08pL6ZJ/dcTamOSR6d7mIQ='; style-src 'self'; img-src 'self' data: blob:; "
+            "media-src 'self' blob:; connect-src 'self' blob: ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         )
         headers["X-Content-Type-Options"] = "nosniff"

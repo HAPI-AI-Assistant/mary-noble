@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-irxSIB093WnVJkYP0VE3H08pL6ZJ/dcTamOSR6d7mIQ='; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob: ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
 <title>Mary Noble // FACE</title>
 <link rel="stylesheet" href="./styles.css">
 </head>
@@ -67,7 +67,14 @@
   <span id="cstate"></span>
 </div>
 <button id="collapse" type="button">collapse</button>
-<script type="importmap" src="./importmap.json"></script>
+<script type="importmap">{
+  "imports": {
+    "three": "./vendor/three/build/three.module.js",
+    "three/addons/": "./vendor/three/examples/jsm/",
+    "talkinghead": "./vendor/talkinghead.mjs"
+  }
+}
+</script>
 <script type="module" src="./app.mjs"></script>
 </body>
 </html>
