@@ -176,3 +176,45 @@ def test_move_event_undo_restores_original_times():
             assert ev["start"] == CREATE_ARGS["start"], "undo moved the event back to the original start"
 
     asyncio.run(body())
+
+
+@needs_sandbox
+def test_cancel_event_roundtrip_with_snapshot_undo():
+    """cancel → event gone → undo recreates it with identical fields (CAP-T02 cancel half)."""
+
+    async def body():
+        base = real_cap_base()
+        async with booted(base=base, **boot_extra(base)) as b:
+            first = await b.execute("calendar.create_event", CREATE_ARGS, wait="none")
+            result = (await b.approve(first["approval_id"]))["result"]
+            event_id = result["output"]["id"]
+
+            cancel = await b.execute("calendar.cancel_event", {"id": event_id}, wait="none")
+            assert cancel["status"] == "pending_approval"
+            cres = (await b.approve(cancel["approval_id"]))["result"]
+            assert cres["status"] == "ok", cres.get("error")
+            assert cres["output"]["cancelled"] is True
+            assert cres["receipt"]["undo"]["available"] is True
+
+            gone = await b.execute(
+                "calendar.list_events",
+                {"start": "2026-12-10T00:00:00+01:00", "end": "2026-12-11T00:00:00+01:00"},
+                wait="result",
+            )
+            assert gone["output"]["events"] == [], "cancelled event must be gone"
+
+            undone = await b.core.call("capability.undo", {"action_id": cres["action_id"]})
+            if undone["status"] == "pending_approval":
+                undone = (await b.approve(undone["approval_id"]))["result"]
+            assert undone["status"] == "ok", undone.get("error")
+
+            back = await b.execute(
+                "calendar.list_events",
+                {"start": "2026-12-10T00:00:00+01:00", "end": "2026-12-11T00:00:00+01:00"},
+                wait="result",
+            )
+            events = back["output"]["events"]
+            assert len(events) == 1, "undo must recreate the event"
+            assert events[0]["title"] == "Dentist" and events[0]["start"] == CREATE_ARGS["start"]
+
+    asyncio.run(body())

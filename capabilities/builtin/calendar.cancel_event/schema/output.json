@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cancelled", "id"],
+  "properties": {
+    "cancelled": { "type": "boolean" },
+    "id": { "type": "string" },
+    "title": { "type": ["string", "null"] },
+    "had_invitees": { "type": "boolean" }
+  }
+}
