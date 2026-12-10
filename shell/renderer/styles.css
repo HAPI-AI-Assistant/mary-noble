@@ -22,7 +22,8 @@ button:disabled { opacity: .35; cursor: default; }
   background: repeating-linear-gradient(0deg, transparent 0, transparent 2px, rgba(0,0,0,.28) 3px); }
 #avatar3d { position: fixed; inset: 0 300px 58px 0; width: calc(100% - 300px); height: calc(100% - 58px); z-index: 2; opacity: 0; transition: opacity .6s; }
 #avatar3d.live { opacity: 1; }
-body.compact #avatar3d { inset: auto; left: 20px; top: 34px; width: 300px; height: 200px; }
+body.compact #avatar3d { inset: auto; left: 20px; top: 34px; width: 300px; height: 200px; -webkit-app-region: drag; cursor: grab; }
+body.compact #avatar3d * { -webkit-app-region: drag; }
 body.compact #avatar3d.live ~ #scanlines, body.compact #avatar3d.live { z-index: 2; }
 #avatar3d.live + #scanlines ~ * , #avatar3d.live ~ #scanlines { }
 #avatar { position: fixed; inset: 0 300px 58px 0; width: calc(100% - 300px); height: calc(100% - 58px); z-index: 1;
