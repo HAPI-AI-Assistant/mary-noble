@@ -10,7 +10,8 @@ public final class Helper {
     /// SEN-001: the helper itself refuses methods on the wrong channel, even though core never holds the act fd.
     public static let readMethods: Set<String> = ["context.now", "eventkit.read", "helper.status"]
     public static let actMethods: Set<String> = [
-        "eventkit.write", "senses.pause", "senses.resume", "helper.configure", "helper.status", "tcc.self_test",
+        "eventkit.write", "eventkit.read", "senses.pause", "senses.resume", "helper.configure", "helper.status",
+        "tcc.self_test",
     ]
 
     let context: ContextSource

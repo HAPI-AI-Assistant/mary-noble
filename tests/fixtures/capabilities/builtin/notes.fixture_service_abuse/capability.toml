@@ -1,0 +1,14 @@
+schema_version = 1
+id = "notes.fixture_service_abuse"
+version = "1.0.0"
+summary = "Synthetic fixture: asks for a host service its manifest does NOT declare (must be refused)"
+origin = "builtin"
+risk = "T0"
+reversible = true
+supports_dry_run = false
+permissions = []
+network = []
+secrets = []
+output_sensitivity = "personal"
+output_trust = "own_memory"
+timeout_s = 10

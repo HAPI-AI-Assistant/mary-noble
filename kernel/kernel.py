@@ -229,6 +229,7 @@ class Kernel:
                 face_data=self.paths.face_data,
                 vault=self.paths.vault,
                 face_kernel=self.paths.root,
+                python_exe=self.python_exe,
             )
             sandbox.write_profile(self.paths.run_dir / "core.sb", core)
             probe_dir = self.paths.work_root / "probe"
@@ -482,6 +483,22 @@ class Kernel:
     async def _execute(self, req: dict[str, Any], conn: Any) -> dict[str, Any]:
         action_id = fs.new_id("act")
         cap = self.registry.get(req["capability"])
+        idem_key = req.get("idempotency_key")
+        if cap is not None and isinstance(idem_key, str) and idem_key:
+            stored = self._idempotency_lookup(cap.id, idem_key)
+            if stored is not None:
+                # CAP-003: replay the original result; no new side effect, so no new gate decision is needed.
+                replay: dict[str, Any] = {
+                    "status": "ok",
+                    "action_id": stored["action_id"],
+                    "idempotent_replay": True,
+                    "output_labels": {"trust": cap.output_trust, "sensitivity": cap.output_sensitivity},
+                }
+                if stored.get("output") is not None:
+                    replay["output"] = stored["output"]
+                if stored.get("receipt") is not None:
+                    replay["receipt"] = stored["receipt"]
+                return self._result(replay)
         if self.safe_mode:
             return self._deny(
                 action_id,
@@ -627,6 +644,7 @@ class Kernel:
                 call_secrets=call_secrets,
                 idempotency_key=req.get("idempotency_key"),
                 python_exe=self.python_exe,
+                service_handler=self._service_handler(cap),
             )
             # KER-062: a capability that echoes its key must not put it in the audit log or the reply.
             values = list(call_secrets.values())
@@ -672,7 +690,82 @@ class Kernel:
                 user_message=out.user_message,
                 cause=action_id,
             ).to_object()
+        key = req.get("idempotency_key")
+        if isinstance(key, str) and key and not dry:
+            self._idempotency_store(cap.id, key, action_id, res)
         return self._result(res)
+
+    def _service_handler(self, cap: Capability) -> Any:
+        """CAP-011a: mediate worker host-service requests. Only manifest-declared services are served;
+        eventkit.* is routed to the helper act channel. Every mediation is audited."""
+
+        async def handle(service: str, payload: dict[str, Any]) -> Any:
+            if service not in cap.services:
+                self.audit.append(
+                    "service_call",
+                    {
+                        "ts": self.clock(),
+                        "capability": cap.id,
+                        "service": service,
+                        "granted": False,
+                        "reason": "not declared in manifest services",
+                    },
+                )
+                raise KernelError(
+                    "policy.denied",
+                    f"service {service} not declared by {cap.id}",
+                    user_message="That capability asked for something it did not declare, so I refused.",
+                )
+            if service in ("eventkit.write", "eventkit.read"):
+                if self.helper is None or not self.helper.alive or self.helper_error:
+                    raise KernelError(
+                        "helper.unavailable",
+                        "face-helper is not running",
+                        user_message="The calendar helper is not running, so I can't reach EventKit.",
+                    )
+                self.audit.append(
+                    "service_call",
+                    {"ts": self.clock(), "capability": cap.id, "service": service, "granted": True},
+                )
+                return await self.helper.call(service, payload)
+            raise KernelError(
+                "cap.not_found",
+                f"service {service} has no kernel route yet",
+                user_message="That service isn't wired up yet.",
+            )
+
+        return handle
+
+    def _idempotency_index(self, capability: str, key: str) -> Path:
+        digest = sha256_hex({"capability": capability, "key": key})
+        return self.paths.receipts / "idempotency" / f"{digest}.json"
+
+    def _idempotency_lookup(self, capability: str, key: str) -> dict[str, Any] | None:
+        """CAP-003: a repeated call with the same key replays the original stored result, never re-executes."""
+        try:
+            stored = json.loads(self._idempotency_index(capability, key).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if stored.get("capability") != capability or stored.get("key") != key:
+            return None
+        return stored
+
+    def _idempotency_store(self, capability: str, key: str, action_id: str, res: dict[str, Any]) -> None:
+        if res.get("status") != "ok":
+            return  # only successful executions dedupe; failures may be retried honestly
+        path = self._idempotency_index(capability, key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "capability": capability,
+            "key": key,
+            "action_id": action_id,
+            "output": res.get("output"),
+            "receipt": res.get("receipt"),
+            "stored_at": self.clock(),
+        }
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(payload))
 
     def _store_receipt(self, cap: Capability, out: WorkerOutcome) -> dict[str, Any]:
         receipt: dict[str, Any] = {

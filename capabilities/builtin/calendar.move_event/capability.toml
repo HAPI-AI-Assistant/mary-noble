@@ -1,0 +1,19 @@
+schema_version = 1
+id = "calendar.move_event"
+version = "1.0.0"
+summary = "Move an existing event to a new time through the EventKit helper"
+origin = "builtin"
+risk = "T1"
+reversible = true
+supports_dry_run = true
+permissions = ["eventkit.calendar:write"]
+network = []
+secrets = []
+services = ["eventkit.write"]
+output_sensitivity = "personal"
+output_trust = "own_memory"
+timeout_s = 15
+
+[rate_limit]
+max = 5
+per_s = 60

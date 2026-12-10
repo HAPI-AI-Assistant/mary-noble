@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "start", "end"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "start": { "type": "string", "format": "date-time" },
+    "end": { "type": "string", "format": "date-time" },
+    "tz": { "type": "string", "maxLength": 64 },
+    "original_phrase": { "type": "string", "maxLength": 300 }
+  }
+}

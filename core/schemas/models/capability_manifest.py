@@ -37,6 +37,15 @@ class Secret(RootModel[str]):
     root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]*$")]
 
 
+class Service(Enum):
+    eventkit_read = "eventkit.read"
+    eventkit_write = "eventkit.write"
+    http_fetch = "http.fetch"
+    notify_user = "notify.user"
+    vault_write = "vault.write"
+    player_play_uri = "player.play_uri"
+
+
 class Fs(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -93,6 +102,7 @@ class CapabilityManifest(BaseModel):
     permissions: list[Permission]
     network: list[NetworkItem]
     secrets: list[Secret]
+    services: list[Service] | None = None
     fs: Fs | None = None
     entrypoint: str | None = "run.py"
     timeout_s: Annotated[float | None, Field(gt=0.0, le=600.0)] = 30

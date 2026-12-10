@@ -67,6 +67,20 @@
         "pattern": "^[a-z][a-z0-9_]*$"
       }
     },
+    "services": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "eventkit.read",
+          "eventkit.write",
+          "http.fetch",
+          "notify.user",
+          "vault.write",
+          "player.play_uri"
+        ]
+      }
+    },
     "fs": {
       "type": "object",
       "additionalProperties": false,

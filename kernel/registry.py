@@ -45,6 +45,7 @@ class Capability:
     entrypoint = property(lambda self: self.root / self.manifest.get("entrypoint", "run.py"))
     fs_write = property(lambda self: list(self.manifest.get("fs", {}).get("write", [])))
     fs_read = property(lambda self: list(self.manifest.get("fs", {}).get("read", [])))
+    services = property(lambda self: list(self.manifest.get("services", [])))
 
     @property
     def ref(self) -> str:

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["calendar", "title", "start", "end"],
+  "properties": {
+    "calendar": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+    "start": { "type": "string", "format": "date-time" },
+    "end": { "type": "string", "format": "date-time" },
+    "all_day": { "type": "boolean", "default": false },
+    "notes": { "type": "string", "maxLength": 2000 },
+    "location": { "type": "string", "maxLength": 300 },
+    "tz": { "type": "string", "maxLength": 64 },
+    "original_phrase": { "type": "string", "maxLength": 300 }
+  }
+}

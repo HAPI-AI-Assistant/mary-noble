@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["events"],
+  "properties": {
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "calendar", "title", "start", "end"],
+        "properties": {
+          "id": { "type": "string" },
+          "calendar": { "type": "string" },
+          "title": { "type": "string" },
+          "start": {},
+          "end": {},
+          "all_day": { "type": "boolean" },
+          "location": {},
+          "has_invitees": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

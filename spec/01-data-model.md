@@ -372,6 +372,10 @@ Every Talker and Doer turn yields one `TurnOutput`. Legacy mapping: `text`→`sa
       "items": { "type": "string", "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$" }
     },
     "secrets": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" } },
+    "services": {
+      "type": "array", "uniqueItems": true,
+      "items": { "enum": ["eventkit.read", "eventkit.write", "http.fetch", "notify.user", "vault.write", "player.play_uri"] }
+    },
     "fs": {
       "type": "object", "additionalProperties": false,
       "properties": {
@@ -417,6 +421,7 @@ reversible  = true
 permissions = ["eventkit.calendar:write"]
 network     = []
 secrets     = []
+services    = ["eventkit.read", "eventkit.write"]
 timeout_s   = 15
 supports_dry_run = true
 output_sensitivity = "personal"
@@ -504,7 +509,8 @@ Capability folder files beyond the manifest (SPEC §8.1) are specified in 07: `r
     },
     "receipt": { "$ref": "receipt.json" },
     "error": { "$ref": "common.json#/$defs/ErrorObject" },
-    "dry_run_summary": { "type": "string", "maxLength": 1000 }
+    "dry_run_summary": { "type": "string", "maxLength": 1000 },
+    "idempotent_replay": { "type": "boolean", "description": "CAP-003: true when the result is a replay of an earlier execution with the same idempotency key; no new side effect happened." }
   },
   "allOf": [
     { "if": { "properties": { "status": { "const": "pending_approval" } } }, "then": { "required": ["approval_id"] } },
@@ -1329,7 +1335,7 @@ One **append-only, hash-chained** log. Mutable state (approval status, standing 
 | DAT-091 | `hash = sha256_hex(prev_hash || jcs(record))`; `prev_hash` of the first row is 64 zeros. The kernel computes it; the DB cannot. |
 | DAT-092 | Triggers reject `UPDATE` and `DELETE`. Purging is the only exception and goes through the documented procedure in §14.2, which writes a `checkpoint` record first. |
 | DAT-093 | `audit.verify` recomputes the chain; run at kernel start, nightly, and on demand. A break ⇒ `audit.integrity` (00 §14). |
-| DAT-094 | `record_kind` ∈ `action`, `approval_request`, `approval_decision`, `approval_expired`, `standing_order`, `standing_order_revoked`, `policy_version`, `model_call`, `selfedit`, `workshop_stage`, `sense_toggle`, `egress`, `system`, `checkpoint`. |
+| DAT-094 | `record_kind` ∈ `action`, `approval_request`, `approval_decision`, `approval_expired`, `standing_order`, `standing_order_revoked`, `policy_version`, `model_call`, `selfedit`, `workshop_stage`, `sense_toggle`, `egress`, `service_call`, `system`, `checkpoint`. |
 
 <!-- ddl:audit -->
 ```sql
@@ -1341,7 +1347,7 @@ CREATE TABLE audit_log (
   record_kind TEXT    NOT NULL CHECK (record_kind IN (
                 'action','approval_request','approval_decision','approval_expired',
                 'standing_order','standing_order_revoked','policy_version','model_call',
-                'selfedit','workshop_stage','sense_toggle','egress','system','checkpoint')),
+                'selfedit','workshop_stage','sense_toggle','egress','service_call','system','checkpoint')),
   ts          TEXT    NOT NULL,
   record_json TEXT    NOT NULL CHECK (json_valid(record_json)),
   prev_hash   TEXT    NOT NULL CHECK (length(prev_hash) = 64),

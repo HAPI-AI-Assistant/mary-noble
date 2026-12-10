@@ -7,7 +7,7 @@ CREATE TABLE audit_log (
   record_kind TEXT    NOT NULL CHECK (record_kind IN (
                 'action','approval_request','approval_decision','approval_expired',
                 'standing_order','standing_order_revoked','policy_version','model_call',
-                'selfedit','workshop_stage','sense_toggle','egress','system','checkpoint')),
+                'selfedit','workshop_stage','sense_toggle','egress','service_call','system','checkpoint')),
   ts          TEXT    NOT NULL,
   record_json TEXT    NOT NULL CHECK (json_valid(record_json)),
   prev_hash   TEXT    NOT NULL CHECK (length(prev_hash) = 64),
