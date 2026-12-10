@@ -66,9 +66,12 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
     panel_req = re.search(r"\bopen\b(?:\s+\w+)?\s+panel(?:\s+with|\s+for)?\s*(.*)$", low) or re.search(
         r"\b(?:open|show)\s+(.+?)\s+in\s+a\s+panel\b", low
     )
+    panel_intent = panel_req or re.search(r"\b(close|focus|bring)\b.*\bpanel\b", low) or re.search(
+        r"\bpanel\b.*\bclose\b", low
+    ) or re.search(r"\b(list|what|which)\b.*\bpanels?\b", low)
     if "shell.hud" in capabilities:
         args: dict[str, Any] | None = None
-        if panel_req:
+        if panel_intent:
             pass  # web-panel request, not HUD visibility
         elif re.search(r"\b(hide|close)\b.*\b(hud|window|panel)\b", low):
             args = {"action": "hide"}
@@ -107,6 +110,23 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
                 }
             )
     if "shell.panel" in capabilities:
+        # non-open panel verbs first — they never carry a content target
+        panel_action = None
+        if re.search(r"\bclose\b.*\bpanel\b", low) or re.search(r"\bpanel\b.*\bclose\b", low):
+            panel_action = "close"
+        elif re.search(r"\b(focus|bring)\b.*\bpanel\b", low):
+            panel_action = "focus"
+        elif re.search(r"\b(list|what|which)\b.*\bpanels?\b", low):
+            panel_action = "list"
+        if panel_action:
+            actions.append(
+                {
+                    "capability": "shell.panel",
+                    "args": {"action": panel_action},
+                    "why": why_with_user_quote(request, f"Explicit panel {panel_action} request."),
+                }
+            )
+            return actions[:2]
         m = panel_req
         if m:
             target = m.group(1).strip().strip("\"'.")[:200]

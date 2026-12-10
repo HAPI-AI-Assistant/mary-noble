@@ -197,6 +197,27 @@ def test_deterministic_parser_does_not_invent_move_target_or_expand_context():
     }
 
 
+def test_deterministic_parser_panel_verbs():
+    from core.roles.doer_planner import deterministic_actions
+
+    caps = {"shell.echo", "shell.hud", "shell.panel"}
+    # open: host-shaped resolves directly, content requests become a search panel
+    assert deterministic_actions("open a panel with example.com", caps)[0]["args"] == {
+        "action": "open",
+        "url": "https://example.com",
+    }
+    weather = deterministic_actions("open a panel with the weather", caps)[0]
+    assert weather["capability"] == "shell.panel"
+    assert weather["args"]["url"].startswith("https://www.google.com/search?q=weather")
+    # non-open verbs never invent a target and never fall through to hud-hide
+    close = deterministic_actions("close the panel", caps)
+    assert [a["capability"] for a in close] == ["shell.panel"]
+    assert close[0]["args"] == {"action": "close"}
+    assert deterministic_actions("list panels", caps)[0]["args"] == {"action": "list"}
+    # hud visibility still works when no panel intent exists
+    assert deterministic_actions("hide the hud", caps)[0]["capability"] == "shell.hud"
+
+
 def test_hud_shell_rejection_is_not_reported_as_action_ok(tmp_path):
     async def body():
         link = CapabilityFakeLink("hide the hud")
