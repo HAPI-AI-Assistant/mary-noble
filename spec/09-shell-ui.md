@@ -23,7 +23,7 @@ The Electron app you live with: what gets ported from the legacy FACE HUD, what 
 | Legacy piece | Fate |
 |---|---|
 | `desktop/main.js` window mechanics | port: frameless transparent window, screen-saver always-on-top, all-Spaces + fullscreen recipe, `assertSpaceFlags` re-assertion pattern (from HOVER too), compact/expanded single-window mode switching, position persistence, tray menu + color system, single instance lock, `ELECTRON_RUN_AS_NODE` guard, global summon hotkey Control+Alt+Space |
-| `web/index.html`/`app.js` avatar | port: TalkingHead + cyberpunk HUD, gaze tracking (face/cursor modes incl. OS-cursor polling), lighting, lazy render-loop power management, gallery |
+| `web/index.html`/`app.js` avatar | **ported P1.3+ (2026-12-10): TalkingHead 1.8 + avaturn.glb vendored in `shell/renderer`, cyberpunk lighting, mood from bus events, cursor-gaze, compact=head/expanded=upper; wireframe canvas kept as fallback** — still open: lipsync/TTS wiring, webcam face-tracking, gallery picker, render-loop power management |
 | keyboard/focus fixes | port exactly: `app.dock.show()` ordering, `acceptFirstMouse`, permission handlers, the `onkeydown` boolean trap lesson (never `=> cond && fn()`) |
 | offline page | port: shown when bus unreachable |
 
