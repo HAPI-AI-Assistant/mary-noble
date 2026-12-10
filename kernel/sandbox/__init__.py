@@ -151,7 +151,11 @@ def interpreter_paths(python_exe: str | None = None) -> tuple[list[str], list[st
     roots = set()
     try:
         out = subprocess.check_output(
-            [python_exe or sys.executable, "-c", "import sys, sysconfig; print(sys.base_prefix); print(sysconfig.get_paths()['purelib'])"],
+            [
+                python_exe or sys.executable,
+                "-c",
+                "import sys, sysconfig; print(sys.base_prefix); print(sysconfig.get_paths()['purelib'])",
+            ],
             text=True,
         ).splitlines()
         prefix = real_path(out[0].strip())

@@ -26,7 +26,7 @@ def real_cap_base() -> Path:
 def fake_helper_binary(base: Path) -> Path:
     wrapper = base / "fake-helper"
     # both paths can contain spaces ("Mary Noble") — shell-quote them or exec splits the command
-    wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(FAKE_HELPER))} \"$@\"\n")
+    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(FAKE_HELPER))} "$@"\n')
     wrapper.chmod(0o755)
     return wrapper
 
