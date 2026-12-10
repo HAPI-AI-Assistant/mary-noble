@@ -28,6 +28,25 @@ function init({ stateModule, trayDirty }) {
   state = stateModule;
   onTrayDirty = trayDirty || onTrayDirty;
   registerIpc();
+  hookGuestPopups();
+}
+
+
+// Popup hardening (spec/09): the webview DOM new-window event is not reliable for
+// noopener/feature-bearing window.open calls (e.g. Spotify's DRM-fallback popup).
+// Deny every guest popup at the main-process level and route http(s) back into the
+// owning panel instead — no stray OS windows ever escape.
+function hookGuestPopups() {
+  app.on("web-contents-created", (_event, contents) => {
+    if (contents.getType() !== "webview") return;
+    contents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//.test(url)) {
+        const host = contents.hostWebContents;
+        if (host && !host.isDestroyed()) host.send("panel:navigate", url);
+      }
+      return { action: "deny" };
+    });
+  });
 }
 
 function persistPanels() {
