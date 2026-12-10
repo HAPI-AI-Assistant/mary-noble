@@ -108,8 +108,10 @@ def free_rects(work, occupied):
 
 
 def occupied_windows():
-    """Focus-aware (Adam 2026-12-10): only the window you are actively using is an obstacle —
-    panels may freely cover anything already in the background. Returns 0-1 rects."""
+    """All visible windows are obstacles (Adam 2026-12-10, superseding the focus-aware v1) —
+    EXCEPT Stage-Manager-shelved ones: a window in the SM strip keeps its full-size frame but
+    reports is-visible false on the current space, so it is shelved, not in use, and panels may
+    cover it. Panels themselves never count."""
     try:
         out = subprocess.check_output(["yabai", "-m", "query", "--windows", "--space"], text=True, timeout=3)
         wins = json.loads(out)
@@ -121,8 +123,8 @@ def occupied_windows():
             continue
         if w.get("app", "").startswith(("HOVER", "Electron")) and "HOVER //" in w.get("title", ""):
             continue
-        if not w.get("has-focus"):
-            continue  # background windows are not obstacles in focus-aware mode
+        if w.get("is-visible") is False:
+            continue  # Stage-Manager-shelved: full frame but not composited — not an obstacle
         f = w.get("frame", {})
         frames.append(
             {
@@ -221,6 +223,10 @@ def main():
                     # Q54: free space reappeared → auto-undock, restoring the pre-dock mode
                     prev = docked.pop(pid)
                     dest = target or {k: prev[k] for k in ("x", "y", "width", "height")}
+                    try:
+                        api("/fade-opacity", {"id": pid, "value": prev.get("fade_opacity", 0.05)})
+                    except Exception:
+                        pass
                     if prev.get("mode") and prev["mode"] != "compact":
                         try:
                             api("/mode", {"id": pid, "mode": prev["mode"]})
@@ -264,7 +270,11 @@ def main():
                     # bottom-right corner: a docked panel must never cover the window you work in
                     docked[pid] = dict(b)
                     docked[pid]["mode"] = w.get("mode", "expanded")
+                    docked[pid]["fade_opacity"] = w.get("fadeOpacity", 0.05)
                     try:
+                        # docked panels melt to 10% — a default Mary may override upward when the
+                        # content earns attention (she owns the fade level; the engine sets it once)
+                        api("/fade-opacity", {"id": pid, "value": 0.1})
                         api("/mode", {"id": pid, "mode": "compact"})
                     except Exception:
                         pass

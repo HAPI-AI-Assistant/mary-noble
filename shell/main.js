@@ -690,6 +690,15 @@ async function executePanelControl(command) {
       panels.setPanelMode(rec, command.mode);
       return { ok: true, action, note: `panel ${rec.id} -> ${command.mode}` };
     }
+    if (action === "set_opacity") {
+      const rec = panels.findPanel(command.id);
+      if (!rec) return { ok: false, error: "no such panel" };
+      if (typeof command.value !== "number" || command.value < 0.05 || command.value > 1) {
+        return { ok: false, error: "value must be 0.05..1" };
+      }
+      panels.setFadeOpacity(rec, command.value);
+      return { ok: true, action, note: `panel ${rec.id} fade -> ${Math.round(command.value * 100)}%` };
+    }
     return { ok: false, error: `unsupported panel action ${action}` };
   } catch (e) {
     return { ok: false, error: `${e.name}: ${e.message}`.slice(0, 200) };

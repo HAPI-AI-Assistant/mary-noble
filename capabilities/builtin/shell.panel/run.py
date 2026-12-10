@@ -8,7 +8,7 @@ execution-side concerns and live in the shell actuator, as in legacy server/brow
 
 import re
 
-ACTIONS = ("none", "open", "navigate", "close", "focus", "set_mode", "list")
+ACTIONS = ("none", "open", "navigate", "close", "focus", "set_mode", "set_opacity", "list")
 MODES = ("compact", "expanded")
 MAX_REASON_CHARS = 120
 MAX_URL_CHARS = 2000
@@ -133,6 +133,18 @@ def _canonical(raw):
 
     if action in ("close", "focus"):
         command = {"action": action}
+        wid = _clean_id(raw)
+        if wid:
+            command["id"] = wid
+        return _with_reason(command, raw)
+
+    if action == "set_opacity":
+        value = raw.get("value", raw.get("opacity", raw.get("fade_opacity")))
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return {"action": "none"}
+        if not 0.05 <= value <= 1.0:
+            return {"action": "none"}
+        command = {"action": action, "value": round(float(value), 2)}
         wid = _clean_id(raw)
         if wid:
             command["id"] = wid
