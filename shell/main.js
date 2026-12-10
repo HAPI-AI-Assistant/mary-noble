@@ -8,8 +8,11 @@ const path = require("path");
 const fs = require("fs");
 const http = require("http");
 const os = require("os");
+const crypto = require("crypto");
 const state = require("./state");
 const { normalizeCommand, targetPosition } = require("./hudControl");
+const panels = require("./panels");
+const { assertSpaceFlags, activateWindow, SWATCHES, COLOR_LABELS } = require("./windowKit");
 const { KuiClient } = require("./kui-client");
 
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -147,28 +150,7 @@ function defaultPosition() {
 }
 
 function activate() {
-  if (!win || win.isDestroyed()) return;
-  app.focus({ steal: true });
-  win.show();
-  win.focus();
-  win.webContents.focus();
-}
-
-let dockRestored = false;
-function assertSpaceFlags() {
-  if (!win || win.isDestroyed()) return;
-  // Re-applying these every 5s churns macOS activation (the window or its parent
-  // terminal steals focus mid-typing), so only touch what is actually wrong.
-  if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, "screen-saver");
-  if (typeof win.isVisibleOnAllWorkspaces !== "function" || !win.isVisibleOnAllWorkspaces()) {
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    // visibleOnFullScreen flips the process to accessory/UIElement; restore focusability once.
-    dockRestored = false;
-  }
-  if (!dockRestored) {
-    app.dock?.show();
-    dockRestored = true;
-  }
+  activateWindow(win);
 }
 
 function createWindow() {
@@ -199,9 +181,9 @@ function createWindow() {
     },
   });
 
-  assertSpaceFlags();
+  assertSpaceFlags(win);
   win.setOpacity(0.6);
-  setInterval(assertSpaceFlags, 5000).unref();
+  setInterval(() => assertSpaceFlags(win), 5000).unref();
 
   win.on("moved", () => {
     clearTimeout(moveTimer);
@@ -215,7 +197,7 @@ function createWindow() {
   });
   win.on("show", () => {
     if (!win.isDestroyed()) win.webContents.send("shell:visibility", true);
-    assertSpaceFlags();
+    assertSpaceFlags(win);
     syncCursorTracking();
   });
   win.on("hide", () => {
@@ -336,12 +318,6 @@ function executeHudControl(raw) {
 }
 
 // ---- tray ---------------------------------------------------------------
-const SWATCHES = [
-  ["Cyan", "#00F3FF"], ["Magenta", "#FF2BD6"], ["Amber", "#FFB000"],
-  ["Red", "#FF3B3B"], ["Violet", "#8B5CF6"], ["Green", "#39FF6A"],
-];
-const COLOR_LABELS = { primary: "Primary (frame / callsign)", secondary: "Secondary (status readout)" };
-
 function colorMenu(target) {
   const colors = state.load().colors;
   const items = SWATCHES.map(([name, hex]) => ({
@@ -359,6 +335,7 @@ function applyColor(target, hex) {
   const colors = { ...state.load().colors, [target]: hex };
   state.save({ colors });
   if (win && !win.isDestroyed()) win.webContents.send("shell:colors", colors);
+  panels.eachWebContents((wc) => wc.send("panel:colors", colors));
   buildTrayMenu();
 }
 
@@ -390,7 +367,30 @@ function reloadWindow() {
   else win.loadFile(path.join(__dirname, "offline.html"));
 }
 
+function domainOf(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return "—"; }
+}
+
+function panelTrayItems() {
+  return panels.allPanels().map((rec) => ({
+    label: `${rec.id.toUpperCase()} · ${domainOf(rec.url)}${rec.ghost ? " · GHOST" : ""}`,
+    submenu: [
+      { label: "Focus", click: () => panels.activate(rec) },
+      { label: rec.mode === "compact" ? "Expand" : "Collapse", click: () => panels.setPanelMode(rec, rec.mode === "compact" ? "expanded" : "compact") },
+      { label: "Click-through ghost", type: "checkbox", checked: rec.ghost, click: (item) => panels.setGhost(rec, item.checked) },
+      {
+        label: "Fade opacity", submenu: [0.05, 0.1, 0.2, 0.4, 0.7].map((o) => ({
+          label: `${Math.round(o * 100)}%`, type: "radio", checked: Math.abs(rec.fadeOpacity - o) < 0.03,
+          click: () => panels.setFadeOpacity(rec, o),
+        })),
+      },
+      { label: "Close panel", click: () => rec.win && !rec.win.isDestroyed() && rec.win.close() },
+    ],
+  }));
+}
+
 function buildTrayMenu() {
+  const panelItems = panelTrayItems();
   const template = [
     { label: winVisible ? "Hide HUD" : "Show HUD", click: toggleHud },
     { label: mode === "compact" ? "Expand Console" : "Collapse to HUD", click: () => setMode(mode === "compact" ? "expanded" : "compact") },
@@ -400,6 +400,17 @@ function buildTrayMenu() {
       { label: COLOR_LABELS.secondary, submenu: colorMenu("secondary") },
     ] },
     { label: spawnedKernel ? "Restart Dev Kernel" : "Reload Window", click: () => (spawnedKernel ? void restartBackend() : reloadWindow()) },
+    { type: "separator" },
+    { label: "New Panel", click: () => panels.activate(panels.createPanel()) },
+    ...panelItems,
+    ...(panelItems.length ? [{
+      label: "Panels", submenu: [
+        { label: "Fade on hover", type: "checkbox", checked: state.load().fadeOnHover !== false,
+          click: (item) => state.save({ fadeOnHover: item.checked }) },
+        { label: "Hide All", click: () => { for (const rec of panels.allPanels()) if (rec.win && !rec.win.isDestroyed()) rec.win.hide(); } },
+        { label: "Show All", click: () => { for (const rec of panels.allPanels()) if (rec.win && !rec.win.isDestroyed()) rec.win.show(); } },
+      ],
+    }] : []),
     { type: "separator" },
     { label: "Quit", click: () => app.quit() },
   ];
@@ -414,6 +425,154 @@ function createTray() {
   tray.setToolTip("Mary Noble — FACE");
   tray.on("click", toggleHud);
   buildTrayMenu();
+}
+
+
+// ---- control server ---------------------------------------------------------
+// localhost-only HTTP API so the placement engine (and external automation) can
+// drive panels. deliberately narrow: open/navigate/close/focus/mode/fade-opacity/
+// move/resize/list — no arbitrary JS. bearer token: per-user random secret (0600).
+const CONTROL_PORT = Number(process.env.FACE_CONTROL_PORT || 8791);
+
+function jsonResponse(res, code, obj) {
+  res.writeHead(code, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(obj));
+}
+
+function validControlUrl(u) {
+  return typeof u === "string" && /^https?:\/\/.{1,2000}$/.test(u) ? u : null;
+}
+
+function controlTokenPath() {
+  return path.join(app.getPath("userData"), "control.token");
+}
+
+function loadOrCreateControlToken() {
+  const p = controlTokenPath();
+  try {
+    const t = fs.readFileSync(p, "utf8").trim();
+    if (/^[0-9a-f]{64}$/.test(t)) return t;
+  } catch {}
+  const t = crypto.randomBytes(32).toString("hex");
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, t, { mode: 0o600 });
+  return t;
+}
+
+function startControlServer() {
+  const token = loadOrCreateControlToken();
+  const srv = http.createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${token}`) {
+      return jsonResponse(res, 401, { error: "unauthorized" });
+    }
+    let body = "";
+    req.on("data", (c) => { body += c; if (body.length > 8192) req.destroy(); });
+    req.on("end", async () => {
+      let payload = {};
+      if (body) { try { payload = JSON.parse(body); } catch { return jsonResponse(res, 400, { error: "bad json" }); } }
+      const route = `${req.method} ${req.url.split("?")[0]}`;
+
+      if (route === "GET /windows") {
+        return jsonResponse(res, 200, { windows: panels.allPanels().map(panels.windowSummary) });
+      }
+      if (route === "POST /open") {
+        const url = validControlUrl(payload.url);
+        if (!url) return jsonResponse(res, 400, { error: "url must be http(s)" });
+        const rec = panels.createPanel({ url });
+        return jsonResponse(res, 200, { ok: true, window: panels.windowSummary(rec) });
+      }
+      if (route === "POST /navigate") {
+        const url = validControlUrl(payload.url);
+        const rec = panels.findPanel(payload.id);
+        if (!url) return jsonResponse(res, 400, { error: "url must be http(s)" });
+        if (!rec) return jsonResponse(res, 404, { error: "no such window" });
+        rec.win.webContents.send("panel:navigate", url);
+        rec.url = url;
+        panels.persistPanels();
+        return jsonResponse(res, 200, { ok: true, window: panels.windowSummary(rec) });
+      }
+      if (route === "POST /close") {
+        const rec = panels.findPanel(payload.id);
+        if (!rec) return jsonResponse(res, 404, { error: "no such window" });
+        rec.win.close();
+        return jsonResponse(res, 200, { ok: true });
+      }
+      if (route === "POST /focus") {
+        const rec = panels.findPanel(payload.id);
+        if (!rec) return jsonResponse(res, 404, { error: "no such window" });
+        panels.activate(rec);
+        return jsonResponse(res, 200, { ok: true });
+      }
+      if (route === "POST /mode") {
+        const rec = panels.findPanel(payload.id);
+        if (!rec) return jsonResponse(res, 404, { error: "no such window" });
+        if (payload.mode !== "compact" && payload.mode !== "expanded") return jsonResponse(res, 400, { error: "mode: compact|expanded" });
+        panels.setPanelMode(rec, payload.mode);
+        return jsonResponse(res, 200, { ok: true, window: panels.windowSummary(rec) });
+      }
+      if (route === "POST /fade-opacity") {
+        const rec = panels.findPanel(payload.id);
+        if (!rec) return jsonResponse(res, 404, { error: "no such window" });
+        if (typeof payload.value !== "number" || !Number.isFinite(payload.value)) return jsonResponse(res, 400, { error: "value must be a number" });
+        panels.setFadeOpacity(rec, payload.value);
+        return jsonResponse(res, 200, { ok: true, window: panels.windowSummary(rec) });
+      }
+      if (route === "POST /move" || route === "POST /resize") {
+        // spec/20: the placement engine drives panels through these two primitives.
+        const rec = panels.findPanel(payload.id);
+        if (!rec) return jsonResponse(res, 404, { error: "no such window" });
+        const b = rec.win.getBounds();
+        const nb = {
+          x: Number.isFinite(payload.x) ? Math.round(payload.x) : b.x,
+          y: Number.isFinite(payload.y) ? Math.round(payload.y) : b.y,
+          width: route === "POST /resize" && Number.isFinite(payload.width) ? Math.max(240, Math.round(payload.width)) : b.width,
+          height: route === "POST /resize" && Number.isFinite(payload.height) ? Math.max(180, Math.round(payload.height)) : b.height,
+        };
+        if (Number.isFinite(payload.width) && route === "POST /move") { nb.width = Math.max(240, Math.round(payload.width)); }
+        if (Number.isFinite(payload.height) && route === "POST /move") { nb.height = Math.max(180, Math.round(payload.height)); }
+        rec.win.setBounds(nb, payload.animate !== false);
+        panels.persistPanels();
+        return jsonResponse(res, 200, { ok: true, window: panels.windowSummary(rec) });
+      }
+      if (route === "GET /displays") {
+        return jsonResponse(res, 200, {
+          displays: screen.getAllDisplays().map((d) => ({
+            id: d.id,
+            bounds: d.bounds,
+            workArea: d.workArea,
+            scaleFactor: d.scaleFactor,
+          })),
+        });
+      }
+      jsonResponse(res, 404, { error: "unknown route" });
+    });
+  });
+  srv.on("error", (err) => {
+    // a second shell instance (or a leftover standalone HOVER) may hold the port —
+    // panels still work, only external automation is offline
+    console.error(`[control] listen failed on ${CONTROL_PORT}: ${err.message}`);
+  });
+  srv.listen(CONTROL_PORT, "127.0.0.1", () => console.log(`[control] listening on 127.0.0.1:${CONTROL_PORT}`));
+}
+
+// one-time import of standalone HOVER state (P1.3 merge): panels, nextId, homeUrl.
+// the old app is archived; its windows reopen as Mary's panels on first launch.
+function importHoverStateOnce() {
+  if (state.load().panelsImported) return;
+  const legacy = path.join(os.homedir(), "Library", "Application Support", "HOVER HUD", "state.json");
+  try {
+    const data = JSON.parse(fs.readFileSync(legacy, "utf8"));
+    const patch = { panelsImported: true };
+    if (Array.isArray(data.windows) && data.windows.length && !state.load().panels.length) {
+      patch.panels = data.windows;
+    }
+    if (Number.isFinite(data.nextId) && data.nextId > (state.load().nextId || 1)) patch.nextId = data.nextId;
+    if (typeof data.homeUrl === "string" && /^https?:\/\//.test(data.homeUrl)) patch.homeUrl = data.homeUrl;
+    state.save(patch);
+    console.log(`[panels] imported ${Array.isArray(data.windows) ? data.windows.length : 0} panels from standalone HOVER state`);
+  } catch {
+    state.save({ panelsImported: true }); // no legacy state — never retry
+  }
 }
 
 // ---- cursor gaze bridge ---------------------------------------------------
@@ -520,10 +679,14 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
 
+  panels.init({ stateModule: state, trayDirty: () => buildTrayMenu() });
+  importHoverStateOnce();
   createTray();
+  startControlServer();
   busHealthy = await ensureBackend();
   watchBusRecovery();
   createWindow();
+  panels.restorePanels();
 
   globalShortcut.register(SUMMON_KEY, () => {
     if (!win || win.isDestroyed()) return;
@@ -532,6 +695,8 @@ app.whenReady().then(async () => {
     win.webContents.send("shell:focus-input");
     buildTrayMenu();
   });
+  globalShortcut.register("Control+Alt+N", () => panels.activate(panels.createPanel()));
+  globalShortcut.register("Control+Alt+G", () => panels.ghostToggleUnderCursor());
 });
 
 app.on("will-quit", () => globalShortcut.unregisterAll());
@@ -539,6 +704,10 @@ app.on("window-all-closed", () => {
   // Menu-bar resident app: no-window is not quit on macOS.
 });
 app.on("before-quit", () => {
+  panels.shutdown();
   if (kui) kui.close();
   if (spawnedKernel) spawnedKernel.kill("SIGTERM");
 });
+
+process.on("SIGTERM", () => app.quit());
+process.on("SIGINT", () => app.quit());
