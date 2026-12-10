@@ -66,9 +66,9 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
     panel_req = re.search(r"\bopen\b(?:\s+\w+)?\s+panel(?:\s+with|\s+for)?\s*(.*)$", low) or re.search(
         r"\b(?:open|show)\s+(.+?)\s+in\s+a\s+panel\b", low
     )
-    panel_intent = panel_req or re.search(r"\b(close|focus|bring)\b.*\bpanel\b", low) or re.search(
+    panel_intent = panel_req or re.search(r"\b(close|focus|bring|navigate)\b.*\bpanel\b", low) or re.search(
         r"\bpanel\b.*\bclose\b", low
-    ) or re.search(r"\b(list|what|which)\b.*\bpanels?\b", low)
+    ) or re.search(r"\b(list|what|which)\b.*\bpanels?\b", low) or re.search(r"\bin\s+the\s+panel\b", low)
     if "shell.hud" in capabilities:
         args: dict[str, Any] | None = None
         if panel_intent:
@@ -127,6 +127,27 @@ def deterministic_actions(request: str, capabilities: set[str]) -> list[dict[str
                 }
             )
             return actions[:2]
+        nav = re.search(r"\bnavigate\b.*\bpanel\b.*?\bto\b\s+(.+)$", low) or re.search(
+            r"\bopen\s+(.+?)\s+in\s+the\s+panel\b", low
+        )
+        if nav and not panel_req:
+            target = nav.group(1).strip().strip("\"'.")[:200]
+            target = re.sub(r"^(?:a|an|the)\s+", "", target).strip() or target
+            if target:
+                if re.match(r"^[\w.-]+\.[a-z]{2,}(/\S*)?$", target):
+                    url = target if "://" in target else f"https://{target}"
+                else:
+                    from urllib.parse import quote_plus
+
+                    url = f"https://www.google.com/search?q={quote_plus(target)}"
+                actions.append(
+                    {
+                        "capability": "shell.panel",
+                        "args": {"action": "navigate", "url": url},
+                        "why": why_with_user_quote(request, "Explicit panel navigate request."),
+                    }
+                )
+                return actions[:2]
         m = panel_req
         if m:
             target = m.group(1).strip().strip("\"'.")[:200]
