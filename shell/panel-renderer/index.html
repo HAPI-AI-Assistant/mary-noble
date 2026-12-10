@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HOVER // panel</title>
+<style>
+  :root {
+    --primary: #00f3ff;
+    --secondary: #ff2bd6;
+    --cyan: var(--primary);
+    --mag: var(--secondary);
+    --amber: #ffb000;
+    --bg: #04050a;
+    --panel: rgba(6, 14, 24, .72);
+    --line: color-mix(in srgb, var(--primary) 28%, transparent);
+    --cbar-h: 30px;
+    --navbar-h: 42px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--cyan);
+    font-family: "Courier New", ui-monospace, SFMono-Regular, Menlo, monospace;
+    overflow: hidden; }
+
+  /* --- chrome layout: cbar / stage / navbar fill the window --- */
+  #cbar { position: fixed; top: 6px; left: 10px; right: 10px; height: var(--cbar-h); z-index: 30;
+    display: flex; align-items: center; gap: 7px; -webkit-app-region: drag; user-select: none; }
+  #cdot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary);
+    box-shadow: 0 0 8px var(--primary); animation: pulse 1.6s ease-in-out infinite; flex: none; }
+  @keyframes pulse { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
+  #callsign { font-size: 10px; letter-spacing: 3px; color: var(--primary);
+    text-shadow: 0 0 8px var(--primary); white-space: nowrap; }
+  #cdomain { font-size: 9px; letter-spacing: 1px; color: var(--secondary); flex: 1;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #cstate { font-size: 9px; letter-spacing: 1px; color: var(--secondary); white-space: nowrap; }
+  body.ghost #cstate { color: var(--mag); text-shadow: 0 0 8px var(--mag); animation: pulse 1s infinite; }
+
+  .chip { cursor: pointer; font-size: 10px; color: var(--primary); border: 1px solid var(--primary);
+    border-radius: 3px; padding: 1px 5px; background: rgba(4,5,10,.75); letter-spacing: 1px;
+    -webkit-app-region: no-drag; font-family: inherit; }
+  .chip:hover { background: var(--primary); color: #04050a; }
+  .chip.warn { color: var(--mag); border-color: var(--mag); }
+  .chip.warn:hover { background: var(--mag); color: #04050a; }
+  .chip.active { background: var(--mag); color: #04050a; border-color: var(--mag); }
+
+  /* --- stage: webview + holographic overlays --- */
+  #stage { position: fixed; z-index: 1;
+    top: calc(6px + var(--cbar-h) + 4px); left: 10px; right: 10px; bottom: calc(6px + var(--navbar-h) + 4px);
+    border: 2px solid var(--primary); border-radius: 6px; overflow: hidden;
+    box-shadow: 0 0 16px color-mix(in srgb, var(--primary) 55%, transparent), inset 0 0 24px rgba(0,0,0,.6);
+    background: #04050a; }
+  body.ghost #stage { border-color: var(--mag); animation: ghostframe 1.4s ease-in-out infinite; }
+  @keyframes ghostframe {
+    0%,100% { box-shadow: 0 0 8px color-mix(in srgb, var(--mag) 40%, transparent); }
+    50% { box-shadow: 0 0 22px var(--mag); }
+  }
+  #view { width: 100%; height: 100%; background: #fff; }
+  #scanlines { position: absolute; inset: 0; z-index: 11; pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px, rgba(0,0,0,.22) 3px); }
+  /* thin scan sweep traveling top→bottom — NOT a fullscreen band: screen-blending
+     a large cyan gradient over a bright page blooms into a glaring white pulse */
+  #holo-flicker { position: absolute; inset: 0; z-index: 12; pointer-events: none; overflow: hidden; }
+  #holo-flicker::before { content: ""; position: absolute; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--primary), transparent);
+    opacity: .35; filter: blur(.5px); animation: scansweep 7s linear infinite; }
+  @keyframes scansweep { 0% { top: -2px; } 100% { top: 100%; } }
+  #stage-glare { position: absolute; inset: 0; z-index: 10; pointer-events: none;
+    background: linear-gradient(135deg, rgba(0,243,255,.07), transparent 35%, rgba(255,43,214,.05));
+    mix-blend-mode: screen; }
+
+  /* --- load error strip --- */
+  #err { position: absolute; left: 0; right: 0; bottom: 0; z-index: 13; display: none;
+    background: rgba(20,2,8,.92); border-top: 1px solid var(--mag); color: var(--mag);
+    font-size: 10px; letter-spacing: 1px; padding: 6px 10px; }
+  #err.show { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  #err button { font-size: 9px; padding: 2px 8px; }
+
+  /* --- nav bar --- */
+  #navbar { position: fixed; left: 10px; right: 10px; bottom: 6px; height: var(--navbar-h); z-index: 30;
+    display: flex; gap: 6px; align-items: center; -webkit-app-region: no-drag; }
+  #navbar button { background: rgba(4,5,10,.88); border: 1px solid var(--line); color: var(--cyan);
+    padding: 8px 10px; border-radius: 3px; font: inherit; cursor: pointer; font-size: 12px; line-height: 1; }
+  #navbar button:hover:not(:disabled) { background: rgba(0,243,255,.12); box-shadow: 0 0 8px var(--line); }
+  #navbar button:disabled { opacity: .3; cursor: default; }
+  #url { flex: 1; min-width: 0; background: rgba(4,5,10,.88); border: 1px solid var(--primary);
+    color: var(--cyan); padding: 8px 10px; border-radius: 3px; font: inherit; font-size: 11px; outline: none; }
+  #url::placeholder { color: #3a6f7a; }
+  #url:focus { box-shadow: 0 0 8px var(--line); }
+  #opacity-wrap { display: flex; align-items: center; gap: 4px; flex: none; }
+  #opacity { width: 64px; accent-color: var(--primary); cursor: pointer; }
+  #opacity-label { font-size: 9px; color: var(--secondary); width: 30px; letter-spacing: 1px; }
+
+  /* --- resize handles (frameless = no native resize) --- */
+  .rz { position: fixed; z-index: 40; -webkit-app-region: no-drag; }
+  .rz.n  { top: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+  .rz.s  { bottom: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+  .rz.w  { left: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+  .rz.e  { right: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+  .rz.nw { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+  .rz.ne { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+  .rz.sw { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+  .rz.se { bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+  .rz.corner::after { content: ""; position: absolute; width: 10px; height: 10px;
+    border: 2px solid var(--primary); opacity: 0; transition: opacity .15s; }
+  .rz.nw::after { top: 2px; left: 2px; border-right: none; border-bottom: none; }
+  .rz.ne::after { top: 2px; right: 2px; border-left: none; border-bottom: none; }
+  .rz.sw::after { bottom: 2px; left: 2px; border-right: none; border-top: none; }
+  .rz.se::after { bottom: 2px; right: 2px; border-left: none; border-top: none; }
+  .rz.corner:hover::after { opacity: .9; filter: drop-shadow(0 0 4px var(--primary)); }
+
+  /* compact tweaks: tighter chrome */
+  body.compact #opacity { width: 44px; }
+  body.compact #home { display: none; }
+</style>
+</head>
+<body class="compact">
+
+<div id="stage">
+  <webview id="view"
+    webpreferences="contextIsolation=yes, nodeIntegration=no, sandbox=yes, autoplayPolicy=no-user-gesture-required"
+    allowpopups="false"></webview>
+  <div id="stage-glare"></div>
+  <div id="scanlines"></div>
+  <div id="holo-flicker"></div>
+  <div id="err"><span id="err-msg"></span><button id="err-retry" class="chip warn">retry</button></div>
+</div>
+
+<div id="cbar">
+  <span id="cdot"></span>
+  <span id="callsign">HOVER · —</span>
+  <span id="cdomain">—</span>
+  <span id="cstate">IDLE</span>
+  <button id="ghost" class="chip warn" title="click-through ghost (Ctrl+Alt+G)">ghost</button>
+  <button id="mode" class="chip" title="toggle compact / expanded">⤢</button>
+  <button id="close" class="chip warn" title="close window">✕</button>
+</div>
+
+<div id="navbar">
+  <button id="back" title="back">◀</button>
+  <button id="fwd" title="forward">▶</button>
+  <button id="reload" title="reload">⟳</button>
+  <button id="home" title="home">⌂</button>
+  <input id="url" placeholder="url…" autocomplete="off" spellcheck="false" />
+  <div id="opacity-wrap">
+    <input type="range" id="opacity" min="5" max="95" step="5" value="5" title="faded-away opacity" />
+    <span id="opacity-label">5%</span>
+  </div>
+</div>
+
+<div class="rz n"></div><div class="rz s"></div><div class="rz w"></div><div class="rz e"></div>
+<div class="rz corner nw"></div><div class="rz corner ne"></div>
+<div class="rz corner sw"></div><div class="rz corner se"></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

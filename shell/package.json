@@ -7,15 +7,19 @@
   "scripts": {
     "start": "env -u ELECTRON_RUN_AS_NODE electron .",
     "test": "node hudControl.test.js && node --test test/*.test.mjs",
-    "test:hud": "node hudControl.test.js"
+    "test:hud": "node hudControl.test.js",
+    "postinstall": "node sync-three.mjs"
   },
   "devDependencies": {
-    "electron": "42.11.16"
+    "electron": "github:castlabs/electron-releases#v42.11.18+wvcus"
   },
   "build": {
     "appId": "ai.face.hud",
     "mac": {
       "category": "public.app-category.utilities"
     }
+  },
+  "dependencies": {
+    "three": "^0.186.0"
   }
 }

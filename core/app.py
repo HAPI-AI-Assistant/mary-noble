@@ -327,7 +327,7 @@ class Core:
                     sens="personal",
                 )
             return
-        if name == "ui.hud.outcome":
+        if name in ("ui.hud.outcome", "ui.panel.outcome"):
             data = cmd.get("data") or {}
             action_id = data.get("action_id")
             if isinstance(action_id, str):
@@ -655,7 +655,9 @@ class Core:
                     f"Dry run validated HUD command {command.get('action')}; nothing was sent to the shell.",
                     "dry_run",
                 )
-            outcome = await self._dispatch_hud_command(result.get("action_id"), capability, command, task)
+            outcome = await self._dispatch_ui_command(
+                "ui.hud.command", result.get("action_id"), capability, command, task
+            )
             if outcome is None:
                 return (
                     f"Validated HUD command {command.get('action')} was emitted, but no shell outcome arrived; "
@@ -667,6 +669,30 @@ class Core:
                 return f"HUD command {command.get('action')} executed successfully.", "ok"
             reason = shell_result.get("error", "unknown")
             return f"HUD command {command.get('action')} was rejected by the shell: {reason}.", "error"
+        if capability == "shell.panel":
+            command = (output.get("command") or {}) if isinstance(output, dict) else {}
+            if command.get("action") == "none":
+                return "The panel command was malformed or empty, so nothing was sent to the shell.", "error"
+            if dry:
+                return (
+                    f"Dry run validated panel command {command.get('action')}; nothing was sent to the shell.",
+                    "dry_run",
+                )
+            outcome = await self._dispatch_ui_command(
+                "ui.panel.command", result.get("action_id"), capability, command, task
+            )
+            if outcome is None:
+                return (
+                    f"Validated panel command {command.get('action')} was emitted, but no shell outcome arrived; "
+                    "execution is unconfirmed.",
+                    "error",
+                )
+            shell_result = outcome.get("result") or {}
+            if shell_result.get("ok"):
+                note = shell_result.get("note") or f"Panel command {command.get('action')} executed successfully."
+                return note, "ok"
+            reason = shell_result.get("error", "unknown")
+            return f"Panel command {command.get('action')} was rejected by the shell: {reason}.", "error"
         return f"{capability} completed successfully.", "dry_run" if dry else "ok"
 
     async def _emit_action_result(
@@ -684,8 +710,8 @@ class Core:
             sens="personal",
         )
 
-    async def _dispatch_hud_command(
-        self, action_id: str | None, capability: str, command: dict[str, Any], task: DoerTask
+    async def _dispatch_ui_command(
+        self, topic: str, action_id: str | None, capability: str, command: dict[str, Any], task: DoerTask
     ) -> dict[str, Any] | None:
         """Emit the validated command and wait for the actuator's outcome; absence is explicit."""
         correlation = action_id or new_id("act")
@@ -693,7 +719,7 @@ class Core:
         self._hud_outcome_waiters[correlation] = waiter
         try:
             await self.bus.emit(
-                "ui.hud.command",
+                topic,
                 {"action_id": correlation, "capability": capability, "command": command},
                 conv=task.conv,
                 turn=task.turn,

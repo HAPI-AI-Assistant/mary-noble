@@ -23,7 +23,7 @@ The Electron app you live with: what gets ported from the legacy FACE HUD, what 
 | Legacy piece | Fate |
 |---|---|
 | `desktop/main.js` window mechanics | port: frameless transparent window, screen-saver always-on-top, all-Spaces + fullscreen recipe, `assertSpaceFlags` re-assertion pattern (from HOVER too), compact/expanded single-window mode switching, position persistence, tray menu + color system, single instance lock, `ELECTRON_RUN_AS_NODE` guard, global summon hotkey Control+Alt+Space |
-| `web/index.html`/`app.js` avatar | port: TalkingHead + cyberpunk HUD, gaze tracking (face/cursor modes incl. OS-cursor polling), lighting, lazy render-loop power management, gallery |
+| `web/index.html`/`app.js` avatar | **ported P1.3+ (2026-12-10): TalkingHead 1.8 + avaturn.glb vendored in `shell/renderer`, cyberpunk lighting, mood from bus events, cursor-gaze, compact=head/expanded=upper; wireframe canvas kept as fallback** — still open: lipsync/TTS wiring, webcam face-tracking, gallery picker, render-loop power management |
 | keyboard/focus fixes | port exactly: `app.dock.show()` ordering, `acceptFirstMouse`, permission handlers, the `onkeydown` boolean trap lesson (never `=> cond && fn()`) |
 | offline page | port: shown when bus unreachable |
 
@@ -65,9 +65,14 @@ SHL-030: panel section listing suggestions (`suggestion.created`): reason, age, 
 
 Legacy thought log extended: each turn shows mood, model/route (+fallback flag), actions with their `why`, uncertainty list, capability outcomes. "Why did you do X" deep-link queries `audit.explain` and renders the record chain (12). Everything personal stays local — the panel is Mac-only surface.
 
-### 3.7 HOVER integration
+### 3.7 Panel windows (merged HOVER, implemented P1.3)
 
-Unchanged concept: panels driven via `hover.browser` capability. Required pre-work (16-T4): HOVER control API gains a shared-secret header `x-hover-token` (token in `FACE/run/hover.token` 0600, HOVER reads same file [ASSUMPTION]) — otherwise any local web page can drive panels. HOVER changes are in the HOVER repo, noted in 14.
+The standalone HOVER app is merged into this shell (Adam 2026-12-10, superseding the spec/14 "separate app" note): one Electron process, one tray icon. Panels are additional frameless webview windows managed by `shell/panels.js`; the shared window mechanics (spaces recipe, always-on-top, activation) live in `shell/windowKit.js` and serve both the HUD avatar and panels. Panels are driven two ways:
+
+- by Mary: the `shell.panel` capability (T1) — worker canonicalizes, core emits `ui.panel.command`, the shell actuates and reports `ui.panel.outcome`. This is what makes panels Mary's interface rather than a side app: she can open/navigate/close them as governed actions with audit and standing orders.
+- externally: the token-authenticated control server (127.0.0.1:8791, bearer token in userData 0600 — the 16-T4 hardening, carried over) for the placement engine (spec/20) and automation. Narrow routes only; no arbitrary JS execution.
+
+Invariants kept from both ancestors: webview only inside panels, never the main HUD; ghost (click-through) always has two escape hatches (tray checkbox + Control+Alt+G); panel ipc uses the `panel:*` namespace so it can never collide with the HUD's `shell:*` channels.
 
 ## 4. Interfaces
 
@@ -89,7 +94,7 @@ Unchanged concept: panels driven via `hover.browser` capability. Required pre-wo
 | bus disconnect | offline page/state, exponential reconnect + resync |
 | kernel down (core up) | banner "safe mode — actions unavailable"; chat may still work read-only |
 | token stale after reboot | re-read token file; never cache beyond boot |
-| HOVER offline | capability reports honestly; panels UI unaffected |
+| control server port taken | panels work; external automation offline, error logged |
 
 ## 7. Security and privacy
 

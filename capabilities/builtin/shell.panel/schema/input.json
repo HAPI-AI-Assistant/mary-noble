@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action"],
+  "properties": {
+    "action": {"type": "string", "maxLength": 40},
+    "url": {"type": "string", "maxLength": 2000},
+    "q": {"type": "string", "maxLength": 200},
+    "id": {"type": "string", "maxLength": 40},
+    "mode": {"type": "string", "maxLength": 40},
+    "reason": {"type": "string", "maxLength": 120},
+    "value": {"type": "number", "minimum": 0.05, "maximum": 1.0}
+  }
+}

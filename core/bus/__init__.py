@@ -90,6 +90,8 @@ EVENT_TOPICS = frozenset(
         # spec/00 §7.7 UI control
         "ui.hud.command",
         "ui.hud.outcome",
+        "ui.panel.command",
+        "ui.panel.outcome",
         "ui.panel.note",
     }
 )
@@ -103,6 +105,7 @@ COMMAND_NAMES = frozenset(
         "user.barge_in",
         "user.cancel",
         "ui.hud.outcome",
+        "ui.panel.outcome",
         "suggestion.accepted",
         "suggestion.dismissed",
     }
@@ -242,8 +245,9 @@ class BusServer:
         headers["Cache-Control"] = "no-cache"
         headers["Content-Length"] = str(len(body))
         headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-            "media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; "
+            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; "
+            "script-src 'self' 'wasm-unsafe-eval' 'sha256-irxSIB093WnVJkYP0VE3H08pL6ZJ/dcTamOSR6d7mIQ='; "
+            "connect-src 'self' blob: ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         )
         headers["X-Content-Type-Options"] = "nosniff"

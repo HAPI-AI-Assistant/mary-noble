@@ -22,6 +22,7 @@ def test_cap_t01_builtin_manifests_validate_and_tests_exist():
     assert {c.id for c in reg.all()} == {
         "shell.echo",
         "shell.hud",
+        "shell.panel",
         "calendar.create_event",
         "calendar.list_events",
         "calendar.move_event",

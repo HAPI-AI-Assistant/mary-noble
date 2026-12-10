@@ -45,8 +45,8 @@ Exit criteria P0: **SPEC §20.3-lite** — you can chat with latency budget met,
 
 | WP | Content | Depends on | Done when | You |
 |---|---|---|---|---|
-| P1.1 HOVER hardening + `hover.browser` | token auth in HOVER repo; port capability | P0.11 | MIG-T05, CAP tests | approve HOVER diff |
-| P1.2 `calendar.*` | EventKit caps incl. dry-run/undo/idempotency | P0.5 | CAP-T02/03/08, ev_dentist_thursday | first standing order decision |
+| ~~P1.1 HOVER hardening + hover.browser~~ → **P1.3-merge: HOVER beolvadás a shellbe** (Adam 2026-12-10, superseding the separate-app plan): one process/tray, `shell.panel` capability, placement engine migration | P0.11 | shell tests incl. panel suite, CAP-T01, real-Mac smoke | — |
+| P1.2 `calendar.*` | EventKit caps incl. dry-run/undo/idempotency | P0.5 | CAP-T02/03/08, ev_dentist_thursday | ~~first standing order decision~~ **GRANTED 2026-12-10: calendar.* blanket standing-order permission (Adam, chat) — activation happens at the next standing-order proposal in the kernel** |
 | P1.3 `reminders.*` | same | P0.5 | tests green | — |
 | P1.4 `notes.*` vault write path | + MEM-002 commit mechanics | P0.7 | MEM-T01/02/07 | confirm `Life/FACE/` location |
 | P1.5 S0 context in brain | context items, cognition panel display | P0.5/07 | BRN context test | — |
