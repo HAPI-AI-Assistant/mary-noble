@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'none'">
 <title>Mary Noble // FACE</title>
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body class="shell compact">
 <div id="backdrop" aria-hidden="true"></div>
 <canvas id="avatar" width="600" height="400" aria-label="Mary avatar"></canvas>
+<div id="avatar3d" aria-hidden="true"></div>
 <div id="scanlines" aria-hidden="true"></div>
 
 <header id="brand">
@@ -66,6 +67,7 @@
   <span id="cstate"></span>
 </div>
 <button id="collapse" type="button">collapse</button>
+<script type="importmap" src="./importmap.json"></script>
 <script type="module" src="./app.mjs"></script>
 </body>
 </html>

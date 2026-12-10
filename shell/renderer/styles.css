@@ -20,6 +20,11 @@ button:disabled { opacity: .35; cursor: default; }
     repeating-linear-gradient(90deg, rgba(0,243,255,.05) 0, rgba(0,243,255,.05) 1px, transparent 1px, transparent 48px), var(--bg); }
 #scanlines { position: fixed; inset: 0; z-index: 10; pointer-events: none; opacity: .42;
   background: repeating-linear-gradient(0deg, transparent 0, transparent 2px, rgba(0,0,0,.28) 3px); }
+#avatar3d { position: fixed; inset: 0 300px 58px 0; width: calc(100% - 300px); height: calc(100% - 58px); z-index: 2; opacity: 0; transition: opacity .6s; }
+#avatar3d.live { opacity: 1; }
+body.compact #avatar3d { inset: auto; left: 20px; top: 34px; width: 300px; height: 200px; }
+body.compact #avatar3d.live ~ #scanlines, body.compact #avatar3d.live { z-index: 2; }
+#avatar3d.live + #scanlines ~ * , #avatar3d.live ~ #scanlines { }
 #avatar { position: fixed; inset: 0 300px 58px 0; width: calc(100% - 300px); height: calc(100% - 58px); z-index: 1;
   filter: saturate(1.25) contrast(1.05); }
 #brand { position: fixed; top: 14px; left: 18px; z-index: 20; }

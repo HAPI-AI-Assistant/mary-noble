@@ -2,6 +2,7 @@ import { BusClient } from "./bus-client.mjs";
 import { PlaybackController, shouldDeferHudAction } from "./playback-controller.mjs";
 import { approvalCardModel } from "./approval-cards.mjs";
 import { initialIndicatorState, reduceIndicatorState } from "./indicators.mjs";
+import { initAvatar3D } from "./avatar3d.mjs";
 
 const $ = (id) => document.getElementById(id);
 const shell = globalThis.faceShell || null;
@@ -15,6 +16,7 @@ let compact = true;
 let shellVisible = true;
 let cursorPoint = null;
 let avatarFrameActive = false;
+let avatar3d = null;
 
 function conn(text) { $("clink").textContent = text.toUpperCase(); }
 function sub(text) { $("sub").textContent = text || ""; }
@@ -240,6 +242,7 @@ function handleBusEvent(event) {
       break;
     case "turn.mood":
       mood = event.data?.mood || "neutral";
+      avatar3d?.setMood(mood);
       break;
     case "turn.uncertainty":
       addThought(`uncertain: ${event.data?.what || "unspecified"}`, "uncertainty");
@@ -393,6 +396,7 @@ function resizeCanvas(canvas) {
 }
 
 function drawAvatar(ts) {
+  if (avatar3d) { avatarFrameActive = false; return; }
   const canvas = $("avatar");
   resizeCanvas(canvas);
   const ctx = canvas.getContext("2d");
@@ -468,16 +472,18 @@ function bootShellHooks() {
   shell.getMode?.().then((m) => {
     compact = m === "compact";
     document.body.classList.toggle("compact", compact);
+    avatar3d?.setCompact(compact);
   });
   shell.getColors?.().then(applyColors);
   shell.onMode?.((m) => {
     compact = m === "compact";
     document.body.classList.toggle("compact", compact);
+    avatar3d?.setCompact(compact);
     syncAvatarPower();
   });
   shell.onColors?.(applyColors);
   shell.onFocusInput?.(() => $("input").focus());
-  shell.onCursor?.((p) => { cursorPoint = p; });
+  shell.onCursor?.((p) => { cursorPoint = p; avatar3d?.lookAt(p, $("avatar")); });
   shell.onVisibility?.((visible) => {
     shellVisible = visible;
     if (visible) syncAvatarPower();
@@ -500,5 +506,13 @@ bootShellHooks();
 renderIndicators();
 renderApprovals();
 void bootBus();
-syncAvatarPower();
+void initAvatar3D({ compact }).then((controller) => {
+  avatar3d = controller;
+  if (controller) {
+    const canvas = $("avatar");
+    if (canvas) canvas.style.display = "none";
+  } else {
+    syncAvatarPower();
+  }
+});
 setTimeout(() => $("input").focus(), 200);
