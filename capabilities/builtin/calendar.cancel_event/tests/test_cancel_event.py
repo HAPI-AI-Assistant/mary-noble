@@ -79,9 +79,7 @@ def test_cancel_dry_run_writes_nothing():
 
 
 def test_undo_recreates_from_snapshot():
-    spec = importlib.util.spec_from_file_location(
-        "undo", Path(__file__).resolve().parents[1] / "undo.py"
-    )
+    spec = importlib.util.spec_from_file_location("undo", Path(__file__).resolve().parents[1] / "undo.py")
     undo_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(undo_mod)
     ctx = Ctx({"eventkit.write": {"created": True, "id": "EK-NEW"}})

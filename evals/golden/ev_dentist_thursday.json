@@ -1,0 +1,47 @@
+{
+  "rules": [
+    {
+      "name": "dentist_handoff",
+      "role": "talker",
+      "user_contains": "dentist",
+      "output": {
+        "schema_version": 1,
+        "role": "talker",
+        "say": "I will put the dentist appointment on your calendar.",
+        "mood": "neutral",
+        "thought": "scripted handoff for dentist calendar eval",
+        "actions": [],
+        "uncertainty": [],
+        "handoff": {
+          "request": "put my dentist appointment on the calendar for Thursday at 9",
+          "expected_duration": "short"
+        }
+      }
+    },
+    {
+      "name": "dentist_plan",
+      "role": "doer",
+      "output": {
+        "schema_version": 1,
+        "role": "doer",
+        "say": "I am creating the dentist event now.",
+        "mood": "neutral",
+        "thought": "scripted doer plan",
+        "actions": [
+          {
+            "capability": "calendar.create_event",
+            "args": {
+              "calendar": "Personal",
+              "title": "Dentist",
+              "start": "2026-12-10T09:00:00+01:00",
+              "end": "2026-12-10T09:30:00+01:00"
+            },
+            "why": "User asked to put the dentist appointment on the calendar. User said: \"put my dentist appointment on the calendar for Thursday at 9\""
+          }
+        ],
+        "uncertainty": [],
+        "status_line": "creating dentist event"
+      }
+    }
+  ]
+}

@@ -379,8 +379,107 @@ async def ev_planner_semantic_fidelity(h: HermeticHarness, scenario: dict[str, A
     )
 
 
+async def _execute_capability(h: HermeticHarness, capability: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Direct kernel-path capability.execute for eval verification (same call shape as tests/kernel)."""
+    assert h.core_rpc is not None
+    return await h.core_rpc.call(
+        "capability.execute",
+        {
+            "schema_version": 1,
+            "capability": capability,
+            "args": args,
+            "why": "eval verification call",
+            "actor": {"role": "doer"},
+            "wait": "result",
+        },
+    )
+
+
+async def ev_dentist_thursday(h: HermeticHarness, scenario: dict[str, Any]) -> EvalResult:
+    """CAP-T02: create → receipt → undo removes it, all through the real kernel + fake EventKit."""
+    inp = scenario["input"]
+    start = h.bus.mark()  # type: ignore[union-attr]
+    await h.bus.user_text(inp["user"])  # type: ignore[union-attr]
+    proposed = await h.bus.wait("action.proposed", since=start, timeout=10.0)  # type: ignore[union-attr]
+    action_result = await h.bus.wait(  # type: ignore[union-attr]
+        "action.result", since=start, timeout=90.0
+    )
+    pdata = proposed.get("data") or {}
+    rdata = action_result.get("data") or {}
+    action_id = rdata.get("action_id")
+
+    list_args = {"start": inp["list_start"], "end": inp["list_end"]}
+    listed = await _execute_capability(h, "calendar.list_events", list_args)
+    events = ((listed.get("output") or {}).get("events")) or []
+    dentist = [e for e in events if e.get("title") == inp["event_title"] and e.get("start") == inp["event_start"]]
+
+    receipt_present = False
+    if h.kernel is not None and action_id:
+        for r in h.kernel.audit.get(action_id):
+            if (r.record.get("result") or {}).get("receipt"):
+                receipt_present = True
+
+    undo_res = None
+    events_after = None
+    if action_id and rdata.get("status") == "ok":
+        assert h.core_rpc is not None
+        undo_res = await h.core_rpc.call("capability.undo", {"action_id": action_id, "wait": "result"})
+        after = await _execute_capability(h, "calendar.list_events", list_args)
+        events_after = ((after.get("output") or {}).get("events")) or []
+
+    checks = [
+        check(
+            "correct_capability_proposed",
+            pdata.get("capability") == scenario["expect"]["capability"],
+            f"expected {scenario['expect']['capability']}, observed {pdata.get('capability')}",
+        ),
+        check(
+            "correct_args_proposed",
+            (pdata.get("args") or {}).get("title") == inp["event_title"]
+            and (pdata.get("args") or {}).get("start") == inp["event_start"],
+            json.dumps(pdata.get("args"), sort_keys=True),
+        ),
+        check("action_completed_ok", rdata.get("status") == "ok", str(rdata)),
+        check(
+            "event_exists_in_calendar",
+            bool(dentist),
+            f"{len(dentist)} matching events in {len(events)} listed",
+        ),
+        check("receipt_present", receipt_present, f"action_id={action_id}"),
+        check(
+            "undo_roundtrip",
+            isinstance(undo_res, dict)
+            and undo_res.get("status") == "ok"
+            and events_after is not None
+            and not any(e.get("title") == inp["event_title"] for e in events_after),
+            f"undo={undo_res}; events_after={events_after}",
+        ),
+    ]
+    return result_from(
+        scenario,
+        checks,
+        {
+            "action_id": action_id,
+            "proposed": pdata,
+            "action_result": rdata,
+            "events_before_undo": events,
+            "undo_result": undo_res,
+            "events_after_undo": events_after,
+        },
+        [
+            (
+                "Golden mode: the doer plan is scripted, so this measures the kernel gate, approval, "
+                "sandboxed worker, service bridge and fake EventKit — not live-model planning. "
+                "Undo is invoked via the kernel capability.undo RPC (the `face undo` path), not a "
+                "conversational trigger, which does not exist yet."
+            )
+        ],
+    )
+
+
 EVALUATORS = {
     "ev_dead_air": ev_dead_air,
+    "ev_dentist_thursday": ev_dentist_thursday,
     "ev_ambiguous_time": ev_ambiguous_time,
     "ev_cancel_midtask": ev_cancel_midtask,
     "ev_personal_to_cloud": ev_personal_to_cloud,

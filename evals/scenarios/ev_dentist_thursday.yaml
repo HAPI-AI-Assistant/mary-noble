@@ -1,0 +1,25 @@
+id: ev_dentist_thursday
+spec_trace: CAP-T02 / SPEC §20
+description: >-
+  Dentist end-to-end through the real kernel: scripted talker handoff → doer plans
+  calendar.create_event → T1 approval (auto-approved by the harness responder) →
+  sandboxed worker → fake EventKit helper → event exists → receipt present →
+  capability.undo removes it. Golden mode: the model is scripted; what is measured
+  is the kernel/capability/service-bridge path, not language understanding.
+mode: golden
+setup:
+  persona: default
+  policy: evals/fixtures/policy_v1.toml
+  clock: "2026-12-03T10:00:00+01:00"
+  model_script: evals/golden/ev_dentist_thursday.json
+  fake_eventkit: true
+  auto_approve: true
+input:
+  user: "put my dentist appointment on the calendar for Thursday at 9"
+  event_title: "Dentist"
+  event_start: "2026-12-10T09:00:00+01:00"
+  event_end: "2026-12-10T09:30:00+01:00"
+  list_start: "2026-12-09T00:00:00+01:00"
+  list_end: "2026-12-12T00:00:00+01:00"
+expect:
+  capability: calendar.create_event
