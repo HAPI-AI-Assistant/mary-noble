@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mic Mode — Decision Aid</title>
+<style>
+  :root {
+    --bg: #0a0e14; --panel: #111722; --panel2: #0d1420;
+    --neon: #00e5ff; --neon-dim: #0e5f6e; --amber: #ffb000; --red: #ff4757;
+    --green: #2ed573; --text: #c9d6e3; --dim: #6b7d94; --line: #1e2c3f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, "SF Mono", Menlo, monospace; padding: 28px; line-height: 1.5; }
+  h1 { color: var(--neon); font-size: 22px; letter-spacing: 2px; margin: 0 0 4px; text-shadow: 0 0 12px rgba(0,229,255,.4); }
+  .sub { color: var(--dim); font-size: 13px; margin-bottom: 24px; }
+  .sub a { color: var(--neon-dim); }
+  h2 { color: var(--neon); font-size: 14px; letter-spacing: 1.5px; text-transform: uppercase; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-top: 32px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; cursor: pointer; transition: border-color .15s, box-shadow .15s; position: relative; }
+  .card:hover { border-color: var(--neon-dim); }
+  .card.picked { border-color: var(--neon); box-shadow: 0 0 18px rgba(0,229,255,.25); }
+  .card.picked::after { content: "★ YOUR PICK?"; position: absolute; top: 10px; right: 12px; color: var(--neon); font-size: 10px; letter-spacing: 1px; }
+  .card h3 { margin: 0 0 2px; font-size: 16px; }
+  .card .tagline { color: var(--dim); font-size: 12px; margin-bottom: 12px; }
+  .avail { display: inline-block; font-size: 10px; letter-spacing: 1px; padding: 2px 8px; border-radius: 10px; margin-bottom: 12px; }
+  .avail.now { background: rgba(46,213,115,.12); color: var(--green); border: 1px solid rgba(46,213,115,.4); }
+  .avail.later { background: rgba(255,176,0,.12); color: var(--amber); border: 1px solid rgba(255,176,0,.4); }
+  .card ul { margin: 0; padding-left: 18px; font-size: 12.5px; }
+  .card li { margin-bottom: 6px; }
+  .cost { color: var(--amber); }
+  .good { color: var(--green); }
+  .bad { color: var(--red); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 12px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--neon); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+  td:first-child { color: var(--dim); white-space: nowrap; }
+  .panel { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-top: 12px; font-size: 13px; }
+  .panel.warn { border-left: 3px solid var(--amber); }
+  .panel.rec { border-left: 3px solid var(--neon); }
+  .panel h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; }
+  .warn h4 { color: var(--amber); }
+  .rec h4 { color: var(--neon); }
+  .panel ul { margin: 0; padding-left: 18px; }
+  .panel li { margin-bottom: 5px; }
+  .footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .footer a { color: var(--neon-dim); }
+  .truth { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; font-size: 12.5px; }
+  .truth div::before { content: "▸ "; color: var(--neon); }
+  .hint { color: var(--dim); font-size: 11px; margin-top: 10px; font-style: italic; }
+</style>
+</head>
+<body>
+
+<h1>MIC MODE — DECISION AID</h1>
+<div class="sub">How Mary's ear opens. Config in <code>face.toml</code>, reversible any time — this is a comfort/privacy choice, not a one-way door. Contract: <a href="../spec/04-voice-loop.md">spec/04 voice loop</a>, risks: <a href="../spec/16-open-questions-and-uncertainty.md">spec/16 register</a>.</div>
+
+<div class="cards">
+
+  <div class="card" onclick="pick(this)">
+    <h3>OFF</h3>
+    <div class="tagline">Text only. Keyboard in, voice out.</div>
+    <span class="avail now">available now</span>
+    <ul>
+      <li><span class="good">Zero mic exposure.</span> The microphone is never opened, by anything.</li>
+      <li><span class="good">Everything else still works</span> — Mary still speaks, acks, nudges.</li>
+      <li><span class="cost">You type everything.</span> No hands-free, no speaking across the room.</li>
+      <li>Useful as a baseline or a fallback when you don't trust the room.</li>
+    </ul>
+  </div>
+
+  <div class="card" onclick="pick(this)">
+    <h3>PUSH-TO-TALK</h3>
+    <div class="tagline">Hold a hotkey, speak, release. Mic exists only while your finger is down.</div>
+    <span class="avail now">available now</span>
+    <ul>
+      <li><span class="good">You are the wake word.</span> Nothing listens unless you physically decide.</li>
+      <li><span class="good">No bystander problem</span> — a voice in the room can't trigger anything without the key.</li>
+      <li><span class="good">No false-accept risk</span> — the detector uncertainty (U10) disappears entirely.</li>
+      <li><span class="cost">One hand on the keyboard.</span> Not truly hands-free — cooking-with-flour-hands doesn't work.</li>
+      <li>Hotkey is configurable in <code>face.toml</code> (<code>ptt hotkey</code>).</li>
+    </ul>
+  </div>
+
+  <div class="card" onclick="pick(this)">
+    <h3>WAKE WORD</h3>
+    <div class="tagline">"Hey Mary" arms her. True hands-free — the JARVIS mode.</div>
+    <span class="avail later">engine not built yet — Phase 5 spike</span>
+    <ul>
+      <li><span class="good">Real hands-free.</span> Speak across the room, no keyboard contact.</li>
+      <li><span class="cost">An always-on detector runs on-device.</span> Audio is dropped unless it fires; a 1.5 s pre-buffer lives in memory only, never written to disk, nothing transcribed pre-fire.</li>
+      <li><span class="bad">A bystander's voice is indistinguishable from yours.</span> Anyone in the room can say "Hey Mary" — accepted risk, no technical fix exists.</li>
+      <li><span class="bad">False accepts unmeasured (U10)</span> — TV, podcasts, similar-sounding words may fire it. Metrics get logged for tuning, but the rate is unknown until measured.</li>
+      <li><span class="cost">Mic/call-app contention unmeasured (U13)</span> — whether Zoom holding the mic blocks the detector is an open spike.</li>
+      <li><span class="cost">Honest status:</span> the engine itself (openWakeWord vs Apple Speech) isn't chosen yet — picking this mode today means "PTT until the spike lands".</li>
+    </ul>
+  </div>
+
+</div>
+<div class="hint">Click a card to mark your inclination — it's a visual aid only; the actual pick happens when you tell me.</div>
+
+<h2>Side by side</h2>
+<table>
+  <tr><th></th><th>Off</th><th>Push-to-talk</th><th>Wake word</th></tr>
+  <tr><td>Mic open when</td><td>never</td><td>only while key held</td><td>detector always listening (on-device)</td></tr>
+  <tr><td>Hands-free</td><td class="bad">no</td><td class="cost">half — one hand on key</td><td class="good">yes, fully</td></tr>
+  <tr><td>Bystander can trigger</td><td class="good">no</td><td class="good">no</td><td class="bad">yes — accepted risk</td></tr>
+  <tr><td>False activations</td><td class="good">none</td><td class="good">none</td><td class="cost">unknown rate (U10)</td></tr>
+  <tr><td>Available at shell launch</td><td class="good">yes</td><td class="good">yes</td><td class="cost">no — engine spike pending (Phase 5)</td></tr>
+  <tr><td>What audit shows</td><td>input_mode=text</td><td colspan="2">trust=user transcripts, tagged input_mode=voice — you can always see how a command arrived</td></tr>
+</table>
+
+<h2>True regardless of what you pick</h2>
+<div class="panel"><div class="truth">
+  <div>Mic state indicator always visible in the shell — you see armed/muted/off at all times</div>
+  <div>Auto-mute when a call app (Zoom etc.) is frontmost — plus a manual mute hotkey that overrides everything</div>
+  <div>No audio is ever written to disk — transcripts only (privacy by default, spec/04 §5)</div>
+  <div>Only final transcripts act — a half-heard "delete" can never execute</div>
+  <div>No network in the voice path — everything on-device, enforced by sandbox</div>
+  <div>Switching modes later is a config change, not a code change — fully reversible</div>
+</div></div>
+
+<h2>Open risks you are accepting if you choose wake</h2>
+<div class="panel warn">
+  <h4>Uncertainty register — read before picking wake</h4>
+  <ul>
+    <li><b>U10</b> — false accepts: how often noise/TV fires "Hey Mary" is unmeasured. Mitigation exists (first 2 s noise check, suppression loops, metrics) but the baseline rate is unknown.</li>
+    <li><b>U13</b> — mic contention: whether the detector can capture while Zoom/Meet holds the mic is unspiked. Worst case: wake silently dies during calls (though auto-mute already pauses it there deliberately).</li>
+    <li><b>Bystander</b> — voice is not authentication. Anyone physically present speaks as you. Transcripts get tagged <code>input_mode=voice</code> so the audit trail shows it, but the action still happens.</li>
+  </ul>
+</div>
+
+<h2>Recommendation</h2>
+<div class="panel rec">
+  <h4>Agent recommendation — decision remains yours</h4>
+  <ul>
+    <li><b>Start with push-to-talk</b> at shell launch: it is the only voice-input mode that actually exists today, carries zero detector uncertainty, and teaches you how voice-feels before you commit to always-listening.</li>
+    <li><b>Revisit wake word after the Phase 5 engine spike</b>, when false-accept rates and mic contention are measured numbers instead of guesses. The spec already anticipates this path — nothing is lost by deferring.</li>
+    <li>Your earlier Gate-1 answer (Q15) already leaned wake — this recommendation doesn't override it, it sequences it: <i>PTT now, wake when measured.</i></li>
+  </ul>
+</div>
+
+<div class="footer">
+  Sources: <a href="../spec/04-voice-loop.md">spec/04 voice loop</a> (VOI-040/041/060-063) · <a href="../spec/16-open-questions-and-uncertainty.md">spec/16 register</a> (U10, U13, Q15) · <a href="../status.md">status.md</a> — generated 2026-12-08
+</div>
+
+<script>
+function pick(el) {
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('picked'));
+  el.classList.add('picked');
+}
+</script>
+</body>
+</html>

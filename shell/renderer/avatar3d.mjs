@@ -41,9 +41,11 @@ export async function initAvatar3D({ compact }) {
         gazeTimer = setTimeout(() => { gazeTimer = null; }, 150);
         try {
           const rect = node.getBoundingClientRect();
-          const x = (point.x - rect.left) * 0.5 + rect.width * 0.25;
-          const y = (point.y - rect.top) * 0.6 + rect.height * 0.2;
-          head.lookAt(x, y, 400);
+          const cx = rect.width / 2;
+          const cy = rect.height * 0.45;
+          const x = cx + (point.x - rect.left - cx) * 0.45;
+          const y = cy + (point.y - rect.top - cy) * 0.45;
+          head.lookAt(Math.max(0, Math.min(rect.width, x)), Math.max(0, Math.min(rect.height, y)), 400);
         } catch { /* gaze is cosmetic */ }
       },
     };

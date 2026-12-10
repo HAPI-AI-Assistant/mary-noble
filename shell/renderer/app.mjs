@@ -503,6 +503,7 @@ $("input").addEventListener("keydown", (event) => {
 });
 
 bootShellHooks();
+shell?.setGazeMode?.("cursor");
 renderIndicators();
 renderApprovals();
 void bootBus();

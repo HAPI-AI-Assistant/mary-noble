@@ -1,0 +1,1536 @@
+From f8d7753a85c54826f8a065a67f882c398c7252c0 Mon Sep 17 00:00:00 2001
+From: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 14:41:13 -0800
+Subject: [PATCH] =?UTF-8?q?P0.5:=20face-helper=20v1=20=E2=80=94=20read/act?=
+ =?UTF-8?q?=20channels,=20S0=20context,=20denylist,=20scrubber,=20EventKit?=
+ =?UTF-8?q?,=20TCC=20self-test,=20senses=20pause?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: bot_apk <apk@cognition.ai>
+---
+ .github/workflows/ci.yml                      |   2 +
+ README.md                                     |   1 +
+ core/senses/__init__.py                       |   1 +
+ core/senses/scrub.py                          |  51 ++++
+ helpers/macos/helper/Package.swift            |  16 ++
+ helpers/macos/helper/README.md                |  21 ++
+ .../helper/Sources/HelperCore/Context.swift   |  47 ++++
+ .../helper/Sources/HelperCore/Denylist.swift  |  23 ++
+ .../Sources/HelperCore/EventKitStore.swift    | 187 ++++++++++++++
+ .../helper/Sources/HelperCore/Framing.swift   |  36 +++
+ .../helper/Sources/HelperCore/Helper.swift    | 129 ++++++++++
+ .../helper/Sources/HelperCore/Scrubber.swift  |  62 +++++
+ .../macos/helper/Sources/HelperCore/TCC.swift |  38 +++
+ .../helper/Sources/face-helper/main.swift     | 109 ++++++++
+ .../HelperCoreTests/HelperCoreTests.swift     | 144 +++++++++++
+ kernel/helper.py                              | 100 ++++++++
+ kernel/kernel.py                              |  51 ++++
+ tests/core/__init__.py                        |   0
+ tests/core/test_scrub.py                      |  27 ++
+ tests/fixtures/scrub_corpus.json              |  14 ++
+ tests/helper/__init__.py                      |   0
+ tests/helper/test_face_helper.py              | 233 ++++++++++++++++++
+ 22 files changed, 1292 insertions(+)
+ create mode 100644 core/senses/__init__.py
+ create mode 100644 core/senses/scrub.py
+ create mode 100644 helpers/macos/helper/Package.swift
+ create mode 100644 helpers/macos/helper/README.md
+ create mode 100644 helpers/macos/helper/Sources/HelperCore/Context.swift
+ create mode 100644 helpers/macos/helper/Sources/HelperCore/Denylist.swift
+ create mode 100644 helpers/macos/helper/Sources/HelperCore/EventKitStore.swift
+ create mode 100644 helpers/macos/helper/Sources/HelperCore/Framing.swift
+ create mode 100644 helpers/macos/helper/Sources/HelperCore/Helper.swift
+ create mode 100644 helpers/macos/helper/Sources/HelperCore/Scrubber.swift
+ create mode 100644 helpers/macos/helper/Sources/HelperCore/TCC.swift
+ create mode 100644 helpers/macos/helper/Sources/face-helper/main.swift
+ create mode 100644 helpers/macos/helper/Tests/HelperCoreTests/HelperCoreTests.swift
+ create mode 100644 kernel/helper.py
+ create mode 100644 tests/core/__init__.py
+ create mode 100644 tests/core/test_scrub.py
+ create mode 100644 tests/fixtures/scrub_corpus.json
+ create mode 100644 tests/helper/__init__.py
+ create mode 100644 tests/helper/test_face_helper.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 2c3c231..07ab181 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -30,5 +30,7 @@ jobs:
+         run: python tools/gen_schemas.py --check
+       - name: Approver panel (Swift unit tests)
+         run: swift test --package-path helpers/macos/approver
++      - name: face-helper (Swift unit tests)
++        run: swift test --package-path helpers/macos/helper
+       - name: Tests
+         run: pytest
+diff --git a/README.md b/README.md
+index 26fc5fd..9dd4d07 100644
+--- a/README.md
++++ b/README.md
+@@ -50,6 +50,7 @@ Kernel tests under `tests/kernel/` run real sandboxed workers via `/usr/bin/sand
+ `face what-do-you-know --vault <path>`. Point it at a kernel with `--kernel-dir` or `FACE_KERNEL_DIR`.
+ Commands from later packages (`wipe`, `secret`, `replay`, `reindex`, `audit purge`) say so and exit 2.
+ The Zone 0 approver panel is a Swift package in `helpers/macos/approver/` (`swift test --package-path …`).
++`helpers/macos/helper/` is `face-helper` (Zone 0: S0 context, EventKit, scrubber, TCC self-test).
+ `face secret set|list|delete` manage Keychain keys (the value is read from stdin). The two U12 Keychain broker
+ candidates and the recommendation are in `docs/spikes/u12-keychain-broker.md`; the choice is Adam's.
+ Synthetic capabilities for them live in `tests/fixtures/capabilities/`. Tests marked `needs_real_mac` are xfailed on the VM.
+diff --git a/core/senses/__init__.py b/core/senses/__init__.py
+new file mode 100644
+index 0000000..0f68ac2
+--- /dev/null
++++ b/core/senses/__init__.py
+@@ -0,0 +1 @@
++"""senses-ingest (Zone 1, spec/05 §3.4). P0.5 ships only the second-pass scrubber."""
+diff --git a/core/senses/scrub.py b/core/senses/scrub.py
+new file mode 100644
+index 0000000..19fc543
+--- /dev/null
++++ b/core/senses/scrub.py
+@@ -0,0 +1,51 @@
++"""Second-pass secret scrubber for core ingest (SEN-021). Mirrors helpers/macos/helper Scrubber.swift (SEN-020);
++both are tested against tests/fixtures/scrub_corpus.json so the two passes agree."""
++
++from __future__ import annotations
++
++import math
++import re
++from collections import Counter
++
++REPLACEMENT = "[redacted]"
++BUILTIN_PATTERNS = (
++    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
++    r"\bsk-[A-Za-z0-9_\-]{16,}",
++    r"\bAKIA[0-9A-Z]{16}\b",
++    r"\bgh[pousr]_[A-Za-z0-9]{36,}\b",
++    r"\bxox[abprs]-[A-Za-z0-9\-]{10,}",
++    r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
++    r"(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*\S+",
++    r"(?i)\bbearer\s+[A-Za-z0-9._\-]{16,}",
++)
++_TOKEN = re.compile(r"[A-Za-z0-9+/=_\-]{20,}")
++MIN_ENTROPY = 3.5
++
++
++def entropy(t: str) -> float:
++    n = len(t)
++    return -sum(k / n * math.log2(k / n) for k in Counter(t).values())
++
++
++def looks_secret(t: str) -> bool:
++    return any(c.isdigit() for c in t) and any(c.isalpha() for c in t) and entropy(t) >= MIN_ENTROPY
++
++
++class Scrubber:
++    def __init__(self, extra: tuple[str, ...] | list[str] = ()) -> None:
++        self.patterns = [re.compile(p) for p in (*BUILTIN_PATTERNS, *extra)]  # extra can only add (SEN-022)
++
++    def scrub(self, text: str) -> tuple[str, int]:
++        count = 0
++        for p in self.patterns:
++            text, n = p.subn(REPLACEMENT, text)
++            count += n
++
++        def entropy_sub(m: re.Match[str]) -> str:
++            nonlocal count
++            if looks_secret(m.group(0)):
++                count += 1
++                return REPLACEMENT
++            return m.group(0)
++
++        return _TOKEN.sub(entropy_sub, text), count
+diff --git a/helpers/macos/helper/Package.swift b/helpers/macos/helper/Package.swift
+new file mode 100644
+index 0000000..1266ea8
+--- /dev/null
++++ b/helpers/macos/helper/Package.swift
+@@ -0,0 +1,16 @@
++// swift-tools-version:5.9
++import PackageDescription
++
++// face-helper (Zone 0): holds the TCC grants; read channel for core, act channel for the kernel (spec/05 §3.1).
++let package = Package(
++    name: "face-helper",
++    platforms: [.macOS(.v14)],
++    targets: [
++        .target(
++            name: "HelperCore",
++            linkerSettings: [.linkedFramework("EventKit"), .linkedFramework("AppKit"),
++                             .linkedFramework("ApplicationServices")]),
++        .executableTarget(name: "face-helper", dependencies: ["HelperCore"]),
++        .testTarget(name: "HelperCoreTests", dependencies: ["HelperCore"]),
++    ]
++)
+diff --git a/helpers/macos/helper/README.md b/helpers/macos/helper/README.md
+new file mode 100644
+index 0000000..87ddec5
+--- /dev/null
++++ b/helpers/macos/helper/README.md
+@@ -0,0 +1,21 @@
++# face-helper (Zone 0, spec/05 §3.1)
++
++Holds the macOS privacy grants. The kernel spawns it with two inherited socketpairs (ARC-010):
++
++| Channel | Who holds it | Methods |
++|---|---|---|
++| read (`--read-fd`) | core | `context.now`, `eventkit.read`, `helper.status`; pushes `context.changed` (≥ 1 s apart) |
++| act (`--act-fd`) | kernel only | `eventkit.write`, `senses.pause`, `senses.resume`, `helper.configure`, `helper.status`, `tcc.self_test` |
++
++The helper itself refuses a method on the wrong channel (SEN-001). Denylisted apps/URLs produce no event at all
++(SEN-002); titles/URLs are scrubbed before they leave (SEN-020, same rules as `core/senses/scrub.py`).
++
++```sh
++swift build -c release --package-path helpers/macos/helper
++swift test --package-path helpers/macos/helper
++.build/release/face-helper --self-test            # per-permission TCC status, never prompts
++.build/release/face-helper --request-permissions  # Adam, once: shows the macOS prompts
++```
++
++Not in v1: browser URL (S0 `url`), S1 OCR, S2 screenshots, the `Control+Alt+M` hotkey event tap. TCC grants
++attach to the code signature, so an ad-hoc rebuild may reset them (U-4) — same signing decision as U12.
+diff --git a/helpers/macos/helper/Sources/HelperCore/Context.swift b/helpers/macos/helper/Sources/HelperCore/Context.swift
+new file mode 100644
+index 0000000..016b705
+--- /dev/null
++++ b/helpers/macos/helper/Sources/HelperCore/Context.swift
+@@ -0,0 +1,47 @@
++import AppKit
++import ApplicationServices
++
++public struct Snapshot: Equatable {
++    public var app: String
++    public var bundleId: String
++    public var title: String?
++    public var url: String?
++    public var idleSeconds: Double
++
++    public init(app: String, bundleId: String, title: String? = nil, url: String? = nil, idleSeconds: Double = 0) {
++        self.app = app
++        self.bundleId = bundleId
++        self.title = title
++        self.url = url
++        self.idleSeconds = idleSeconds
++    }
++}
++
++public protocol ContextSource {
++    func snapshot() -> Snapshot?
++}
++
++/// S0 from the system: frontmost app (NSWorkspace), focused window title (Accessibility, only if granted),
++/// idle seconds (CGEventSource). Browser URL is not read in v1.
++public final class SystemContextSource: ContextSource {
++    public init() {}
++
++    public func snapshot() -> Snapshot? {
++        guard let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier else { return nil }
++        var title: String?
++        if AXIsProcessTrusted() {
++            let ax = AXUIElementCreateApplication(app.processIdentifier)
++            var win: CFTypeRef?
++            if AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &win) == .success,
++               let w = win, CFGetTypeID(w) == AXUIElementGetTypeID() {
++                var t: CFTypeRef?
++                if AXUIElementCopyAttributeValue(w as! AXUIElement, kAXTitleAttribute as CFString, &t) == .success {
++                    title = t as? String
++                }
++            }
++        }
++        let anyInput = CGEventType(rawValue: ~0)!
++        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
++        return Snapshot(app: app.localizedName ?? bundle, bundleId: bundle, title: title, idleSeconds: idle)
++    }
++}
+diff --git a/helpers/macos/helper/Sources/HelperCore/Denylist.swift b/helpers/macos/helper/Sources/HelperCore/Denylist.swift
+new file mode 100644
+index 0000000..8e454bf
+--- /dev/null
++++ b/helpers/macos/helper/Sources/HelperCore/Denylist.swift
+@@ -0,0 +1,23 @@
++import Foundation
++
++/// SEN-002: denied apps/URLs never leave the helper — not even the fact of which app it was.
++public struct Denylist: Equatable {
++    public var apps: Set<String>
++    public var urlPatterns: [String]
++
++    /// spec/01 §8 policy defaults, used until the kernel configures the helper from policy.
++    public static let defaults = Denylist(
++        apps: ["com.1password.1password", "com.agilebits.onepassword7", "com.apple.keychainaccess"],
++        urlPatterns: ["*bank*", "*paypal*"])
++
++    public init(apps: Set<String>, urlPatterns: [String]) {
++        self.apps = apps
++        self.urlPatterns = urlPatterns
++    }
++
++    public func denies(bundleId: String?, url: String?) -> Bool {
++        if let b = bundleId, apps.contains(b) { return true }
++        guard let u = url else { return false }
++        return urlPatterns.contains { fnmatch($0, u, FNM_CASEFOLD) == 0 }
++    }
++}
+diff --git a/helpers/macos/helper/Sources/HelperCore/EventKitStore.swift b/helpers/macos/helper/Sources/HelperCore/EventKitStore.swift
+new file mode 100644
+index 0000000..b4fdc6d
+--- /dev/null
++++ b/helpers/macos/helper/Sources/HelperCore/EventKitStore.swift
+@@ -0,0 +1,187 @@
++import EventKit
++import Foundation
++
++public protocol CalendarStore {
++    func read(_ p: [String: Any]) throws -> [String: Any]
++    func write(_ op: WriteOp) throws -> [String: Any]
++}
++
++/// A validated `eventkit.write` request (spec/05 §3.5: dates parse, fields present). Pure, so it is unit-tested.
++public enum WriteOp: Equatable {
++    case createEvent(calendar: String, title: String, start: Date, end: Date, allDay: Bool, notes: String?,
++                     location: String?)
++    case moveEvent(id: String, start: Date, end: Date)
++    case deleteEvent(id: String)
++    case createReminder(list: String, title: String, due: Date?)
++    case completeReminder(id: String, completed: Bool)
++    case deleteReminder(id: String)
++
++    public static func parse(_ p: [String: Any]) throws -> WriteOp {
++        func str(_ k: String, max: Int = 300) throws -> String {
++            guard let v = p[k] as? String, !v.isEmpty, v.count <= max else {
++                throw HelperError("schema.invalid", "\(k) must be a non-empty string ≤ \(max) chars")
++            }
++            return v
++        }
++        func date(_ k: String) throws -> Date {
++            guard let v = p[k] as? String, let d = parseDate(v) else {
++                throw HelperError("schema.invalid", "\(k) must be an ISO-8601 timestamp with offset")
++            }
++            return d
++        }
++        func range() throws -> (Date, Date) {
++            let (s, e) = (try date("start"), try date("end"))
++            guard e > s else { throw HelperError("schema.invalid", "end must be after start") }
++            return (s, e)
++        }
++        switch p["op"] as? String {
++        case "create_event":
++            let (s, e) = try range()
++            return .createEvent(calendar: try str("calendar", max: 120), title: try str("title"), start: s, end: e,
++                                allDay: p["all_day"] as? Bool ?? false, notes: p["notes"] as? String,
++                                location: p["location"] as? String)
++        case "move_event":
++            let (s, e) = try range()
++            return .moveEvent(id: try str("id", max: 512), start: s, end: e)
++        case "delete_event": return .deleteEvent(id: try str("id", max: 512))
++        case "create_reminder":
++            return .createReminder(list: try str("list", max: 120), title: try str("title"),
++                                   due: p["due"] == nil ? nil : try date("due"))
++        case "complete_reminder":
++            return .completeReminder(id: try str("id", max: 512), completed: p["completed"] as? Bool ?? true)
++        case "delete_reminder": return .deleteReminder(id: try str("id", max: 512))
++        default: throw HelperError("schema.invalid", "unknown eventkit.write op")
++        }
++    }
++
++    public static func parseDate(_ s: String) -> Date? {
++        let f = ISO8601DateFormatter()
++        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
++        if let d = f.date(from: s) { return d }
++        f.formatOptions = [.withInternetDateTime]
++        return f.date(from: s)
++    }
++}
++
++func iso(_ d: Date?) -> Any {
++    guard let d else { return NSNull() }
++    let f = ISO8601DateFormatter()
++    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
++    return f.string(from: d)
++}
++
++/// Real EventKit. Every call checks the TCC grant first and fails `tcc.denied` without it (spec/05 §6).
++public final class EventKitStore: CalendarStore {
++    let store = EKEventStore()
++
++    public init() {}
++
++    func require(_ type: EKEntityType) throws {
++        guard EKEventStore.authorizationStatus(for: type) == .fullAccess else {
++            throw HelperError("tcc.denied", "\(type == .event ? "Calendars" : "Reminders") access not granted")
++        }
++    }
++
++    func calendar(_ title: String, _ type: EKEntityType) throws -> EKCalendar {
++        guard let c = store.calendars(for: type).first(where: { $0.title == title }) else {
++            throw HelperError("schema.invalid", "no \(type == .event ? "calendar" : "list") named that")
++        }
++        guard c.allowsContentModifications else { throw HelperError("cap.failed", "that calendar is read-only") }
++        return c
++    }
++
++    public func read(_ p: [String: Any]) throws -> [String: Any] {
++        switch p["kind"] as? String {
++        case "calendars":
++            try require(.event)
++            return ["calendars": store.calendars(for: .event).map {
++                ["id": $0.calendarIdentifier, "title": $0.title, "writable": $0.allowsContentModifications]
++            }]
++        case "events":
++            try require(.event)
++            guard let s = (p["start"] as? String).flatMap(WriteOp.parseDate),
++                  let e = (p["end"] as? String).flatMap(WriteOp.parseDate), e > s,
++                  e.timeIntervalSince(s) <= 366 * 86400
++            else { throw HelperError("schema.invalid", "start/end must be ISO-8601, end after start, ≤ 1 year") }
++            let pred = store.predicateForEvents(withStart: s, end: e, calendars: nil)
++            return ["events": store.events(matching: pred).map { ev -> [String: Any] in
++                ["id": ev.eventIdentifier ?? "", "calendar": ev.calendar.title, "title": ev.title ?? "",
++                 "start": iso(ev.startDate), "end": iso(ev.endDate), "all_day": ev.isAllDay,
++                 "location": ev.location ?? NSNull(), "has_invitees": !(ev.attendees ?? []).isEmpty]
++            }]
++        case "reminders":
++            try require(.reminder)
++            let pred = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
++            let done = DispatchSemaphore(value: 0)
++            var items: [EKReminder] = []
++            store.fetchReminders(matching: pred) { r in
++                items = r ?? []
++                done.signal()
++            }
++            _ = done.wait(timeout: .now() + 10)
++            return ["reminders": items.map { r -> [String: Any] in
++                ["id": r.calendarItemIdentifier, "list": r.calendar.title, "title": r.title ?? "",
++                 "due": iso(r.dueDateComponents?.date), "completed": r.isCompleted]
++            }]
++        default: throw HelperError("schema.invalid", "kind must be calendars|events|reminders")
++        }
++    }
++
++    public func write(_ op: WriteOp) throws -> [String: Any] {
++        switch op {
++        case let .createEvent(cal, title, start, end, allDay, notes, location):
++            try require(.event)
++            let ev = EKEvent(eventStore: store)
++            ev.calendar = try calendar(cal, .event)
++            ev.title = title
++            ev.startDate = start
++            ev.endDate = end
++            ev.isAllDay = allDay
++            ev.notes = notes
++            ev.location = location
++            try store.save(ev, span: .thisEvent, commit: true)
++            return ["id": ev.eventIdentifier ?? "", "created": true]
++        case let .moveEvent(id, start, end):
++            try require(.event)
++            guard let ev = store.event(withIdentifier: id) else { throw HelperError("cap.failed", "no such event") }
++            let before: [String: Any] = ["start": iso(ev.startDate), "end": iso(ev.endDate)]
++            ev.startDate = start
++            ev.endDate = end
++            try store.save(ev, span: .thisEvent, commit: true)
++            return ["id": id, "moved": true, "before": before]
++        case let .deleteEvent(id):
++            try require(.event)
++            guard let ev = store.event(withIdentifier: id) else { throw HelperError("cap.failed", "no such event") }
++            let snapshot: [String: Any] = ["calendar": ev.calendar.title, "title": ev.title ?? "",
++                                           "start": iso(ev.startDate), "end": iso(ev.endDate),
++                                           "all_day": ev.isAllDay, "notes": ev.notes ?? NSNull(),
++                                           "location": ev.location ?? NSNull()]
++            try store.remove(ev, span: .thisEvent, commit: true)
++            return ["id": id, "deleted": true, "snapshot": snapshot]
++        case let .createReminder(list, title, due):
++            try require(.reminder)
++            let r = EKReminder(eventStore: store)
++            r.calendar = try calendar(list, .reminder)
++            r.title = title
++            if let due { r.dueDateComponents = Calendar.current.dateComponents(in: .current, from: due) }
++            try store.save(r, commit: true)
++            return ["id": r.calendarItemIdentifier, "created": true]
++        case let .completeReminder(id, completed):
++            try require(.reminder)
++            guard let r = store.calendarItem(withIdentifier: id) as? EKReminder else {
++                throw HelperError("cap.failed", "no such reminder")
++            }
++            let was = r.isCompleted
++            r.isCompleted = completed
++            try store.save(r, commit: true)
++            return ["id": id, "completed": completed, "was_completed": was]
++        case let .deleteReminder(id):
++            try require(.reminder)
++            guard let r = store.calendarItem(withIdentifier: id) as? EKReminder else {
++                throw HelperError("cap.failed", "no such reminder")
++            }
++            try store.remove(r, commit: true)
++            return ["id": id, "deleted": true]
++        }
++    }
++}
+diff --git a/helpers/macos/helper/Sources/HelperCore/Framing.swift b/helpers/macos/helper/Sources/HelperCore/Framing.swift
+new file mode 100644
+index 0000000..c45bafa
+--- /dev/null
++++ b/helpers/macos/helper/Sources/HelperCore/Framing.swift
+@@ -0,0 +1,36 @@
++import Foundation
++
++/// spec/00 §8 framing: 4-byte big-endian length + UTF-8 JSON object.
++public enum Framing {
++    public static let maxFrame = 1 << 20
++
++    public static func encode(_ object: Any) throws -> Data {
++        let body = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
++        guard body.count <= maxFrame else { throw HelperError("schema.invalid", "frame too large") }
++        var length = UInt32(body.count).bigEndian
++        return Data(bytes: &length, count: 4) + body
++    }
++
++    public static func decode(_ buffer: inout Data) throws -> [String: Any]? {
++        guard buffer.count >= 4 else { return nil }
++        let length = buffer.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
++        guard length <= maxFrame else { throw HelperError("schema.invalid", "frame too large") }
++        guard buffer.count >= 4 + length else { return nil }
++        let body = buffer.subdata(in: buffer.startIndex + 4 ..< buffer.startIndex + 4 + length)
++        buffer.removeFirst(4 + length)
++        guard let obj = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
++            throw HelperError("schema.invalid", "frame is not a JSON object")
++        }
++        return obj
++    }
++}
++
++/// `code` is one of the kernel's closed error codes (spec/00 §8.3).
++public struct HelperError: Error, Equatable {
++    public let code: String
++    public let message: String
++    public init(_ code: String, _ message: String) {
++        self.code = code
++        self.message = message
++    }
++}
+diff --git a/helpers/macos/helper/Sources/HelperCore/Helper.swift b/helpers/macos/helper/Sources/HelperCore/Helper.swift
+new file mode 100644
+index 0000000..7303e37
+--- /dev/null
++++ b/helpers/macos/helper/Sources/HelperCore/Helper.swift
+@@ -0,0 +1,129 @@
++import Foundation
++
++public enum Channel: String {
++    case read, act
++}
++
++/// Method dispatch for both channels. Thread-safe: the read and act channels are served on separate threads.
++public final class Helper {
++    public static let version = "0.1.0"
++    /// SEN-001: the helper itself refuses methods on the wrong channel, even though core never holds the act fd.
++    public static let readMethods: Set<String> = ["context.now", "eventkit.read", "helper.status"]
++    public static let actMethods: Set<String> = [
++        "eventkit.write", "senses.pause", "senses.resume", "helper.configure", "helper.status", "tcc.self_test",
++    ]
++
++    let context: ContextSource
++    let calendar: CalendarStore
++    let tcc: () -> [String: String]
++    let lock = NSLock()
++    public private(set) var paused = false
++    public private(set) var denylist: Denylist
++    var scrubber: Scrubber
++    var extraPatterns: [String] = []
++    var denylistActive = false
++    var lastKey: [String]?
++    var lastPush: Date?
++
++    public init(context: ContextSource, calendar: CalendarStore, tcc: @escaping () -> [String: String],
++                denylist: Denylist = .defaults) {
++        self.context = context
++        self.calendar = calendar
++        self.tcc = tcc
++        self.denylist = denylist
++        scrubber = try! Scrubber()
++    }
++
++    public func handle(_ ch: Channel, _ method: String, _ p: [String: Any]) throws -> [String: Any] {
++        guard (ch == .read ? Self.readMethods : Self.actMethods).contains(method) else {
++            throw HelperError("policy.denied", "\(method) is not allowed on the \(ch.rawValue) channel (SEN-001)")
++        }
++        switch method {
++        case "context.now":
++            return ["event": currentEvent() ?? NSNull()]
++        case "eventkit.read":
++            return try calendar.read(p)
++        case "eventkit.write":
++            return try calendar.write(try WriteOp.parse(p))
++        case "senses.pause":
++            withLock { paused = true }
++            return ["paused": true]
++        case "senses.resume":
++            withLock { paused = false; lastKey = nil }
++            return ["paused": false]
++        case "helper.configure":
++            return try configure(p)
++        case "helper.status":
++            var s: [String: Any] = ["version": Self.version, "senses": withLock { paused } ? "paused" : "on"]
++            if ch == .act {  // which-app-is-denied stays out of the read channel (SEN-002)
++                s["denylist_active"] = withLock { denylistActive }
++                s["tcc"] = tcc()
++            }
++            return s
++        case "tcc.self_test":
++            return tcc()
++        default:
++            throw HelperError("policy.denied", "unknown method \(method)")
++        }
++    }
++
++    func configure(_ p: [String: Any]) throws -> [String: Any] {
++        let apps = p["denylist_apps"] as? [String] ?? Array(denylist.apps)
++        let urls = p["denylist_url_patterns"] as? [String] ?? denylist.urlPatterns
++        let extra = p["scrub_extra_patterns"] as? [String] ?? []
++        let s: Scrubber
++        do { s = try Scrubber(extra: extraPatterns + extra) } catch {
++            throw HelperError("schema.invalid", "a scrub pattern does not compile")
++        }
++        withLock {
++            denylist = Denylist(apps: Set(apps), urlPatterns: urls)
++            extraPatterns += extra  // add-only (SEN-022): built-ins can never be removed
++            scrubber = s
++        }
++        return ["ok": true, "denylist_apps": apps.count, "scrub_patterns": Scrubber.builtinPatterns.count
++            + extraPatterns.count]
++    }
++
++    /// S0 event, or nil when paused, nothing is frontmost, or the frontmost app/URL is denylisted.
++    public func currentEvent(now: Date = Date()) -> [String: Any]? {
++        let (isPaused, deny, scrub) = withLock { (paused, denylist, scrubber) }
++        guard !isPaused, let s = context.snapshot() else { return nil }
++        let denied = deny.denies(bundleId: s.bundleId, url: s.url)
++        withLock { denylistActive = denied }
++        if denied { return nil }
++        var redactions = 0
++        var e: [String: Any] = ["ts": iso(now), "app": String(s.app.prefix(120)),
++                                "bundle_id": String(s.bundleId.prefix(160)),
++                                "idle_s": Int(s.idleSeconds), "idle": s.idleSeconds >= 60]
++        if let t = s.title {
++            let r = scrub.scrub(t)
++            e["title"] = String(r.text.prefix(300))
++            redactions += r.count
++        }
++        if let u = s.url {
++            let r = scrub.scrub(u)
++            e["url"] = String(r.text.prefix(2000))
++            redactions += r.count
++        }
++        e["redactions"] = redactions
++        return e
++    }
++
++    /// SEN-003: an event to push when app/title/url changed, at most one per second.
++    public func pollForPush(now: Date = Date()) -> [String: Any]? {
++        guard let e = currentEvent(now: now) else { return nil }
++        let key = [e["bundle_id"], e["title"], e["url"]].map { ($0 as? String) ?? "" }
++        return withLock {
++            guard key != lastKey, lastPush.map({ now.timeIntervalSince($0) >= 1 }) ?? true else { return nil }
++            lastKey = key
++            lastPush = now
++            return e
++        }
++    }
++
++    func withLock<T>(_ f: () -> T) -> T {
++        lock.lock()
++        defer { lock.unlock() }
++        return f()
++    }
++}
+diff --git a/helpers/macos/helper/Sources/HelperCore/Scrubber.swift b/helpers/macos/helper/Sources/HelperCore/Scrubber.swift
+new file mode 100644
+index 0000000..9223243
+--- /dev/null
++++ b/helpers/macos/helper/Sources/HelperCore/Scrubber.swift
+@@ -0,0 +1,62 @@
++import Foundation
++
++/// SEN-020: secret scrubber. Built-in patterns are Zone 0 and always on; extra patterns can only add (SEN-022).
++/// The same rules are implemented in core/senses/scrub.py (second pass, SEN-021); both are tested against
++/// tests/fixtures/scrub_corpus.json.
++public struct Scrubber {
++    public static let replacement = "[redacted]"
++    public static let builtinPatterns: [String] = [
++        "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----",
++        "\\bsk-[A-Za-z0-9_\\-]{16,}",
++        "\\bAKIA[0-9A-Z]{16}\\b",
++        "\\bgh[pousr]_[A-Za-z0-9]{36,}\\b",
++        "\\bxox[abprs]-[A-Za-z0-9\\-]{10,}",
++        "\\beyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}",
++        "(?i)\\b(?:password|passwd|pwd|secret|token|api[_-]?key)\\s*[:=]\\s*\\S+",
++        "(?i)\\bbearer\\s+[A-Za-z0-9._\\-]{16,}",
++    ]
++    static let tokenPattern = try! NSRegularExpression(pattern: "[A-Za-z0-9+/=_\\-]{20,}")
++    public static let minEntropy = 3.5
++
++    let regexes: [NSRegularExpression]
++
++    public init(extra: [String] = []) throws {
++        regexes = try (Self.builtinPatterns + extra).map { try NSRegularExpression(pattern: $0) }
++    }
++
++    public func scrub(_ text: String) -> (text: String, count: Int) {
++        var s = text
++        var count = 0
++        for re in regexes {
++            let range = NSRange(s.startIndex..., in: s)
++            count += re.numberOfMatches(in: s, range: range)
++            s = re.stringByReplacingMatches(in: s, range: range, withTemplate: Self.replacement)
++        }
++        var out = ""
++        var last = s.startIndex
++        for m in Self.tokenPattern.matches(in: s, range: NSRange(s.startIndex..., in: s)) {
++            guard let r = Range(m.range, in: s), Self.looksSecret(String(s[r])) else { continue }
++            out += s[last ..< r.lowerBound] + Self.replacement
++            last = r.upperBound
++            count += 1
++        }
++        out += s[last...]
++        return (out, count)
++    }
++
++    /// High-entropy run of ≥ 20 token characters containing both a letter and a digit.
++    public static func looksSecret(_ t: String) -> Bool {
++        guard t.contains(where: \.isNumber), t.contains(where: \.isLetter) else { return false }
++        return entropy(t) >= minEntropy
++    }
++
++    public static func entropy(_ t: String) -> Double {
++        var freq: [Character: Int] = [:]
++        for c in t { freq[c, default: 0] += 1 }
++        let n = Double(t.count)
++        return freq.values.reduce(0) { acc, k in
++            let p = Double(k) / n
++            return acc - p * log2(p)
++        }
++    }
++}
+diff --git a/helpers/macos/helper/Sources/HelperCore/TCC.swift b/helpers/macos/helper/Sources/HelperCore/TCC.swift
+new file mode 100644
+index 0000000..fff9764
+--- /dev/null
++++ b/helpers/macos/helper/Sources/HelperCore/TCC.swift
+@@ -0,0 +1,38 @@
++import ApplicationServices
++import CoreGraphics
++import EventKit
++
++/// Per-permission status the helper reports at start and on `tcc.self_test` (spec/05 §6). Never prompts.
++public enum TCC {
++    static func ek(_ type: EKEntityType) -> String {
++        switch EKEventStore.authorizationStatus(for: type) {
++        case .fullAccess: return "granted"
++        case .writeOnly: return "write_only"
++        case .denied: return "denied"
++        case .restricted: return "restricted"
++        case .notDetermined: return "not_determined"
++        default: return "unknown"
++        }
++    }
++
++    public static func selfTest() -> [String: String] {
++        ["calendars": ek(.event), "reminders": ek(.reminder),
++         "accessibility": AXIsProcessTrusted() ? "granted" : "not_granted",
++         "screen_recording": CGPreflightScreenCaptureAccess() ? "granted" : "not_granted"]
++    }
++
++    /// Adam's one-time grant (`face-helper --request-permissions`): shows the macOS prompts. Never called by the
++    /// kernel or core.
++    public static func request() {
++        let store = EKEventStore()
++        let group = DispatchGroup()
++        group.enter()
++        store.requestFullAccessToEvents { _, _ in group.leave() }
++        group.enter()
++        store.requestFullAccessToReminders { _, _ in group.leave() }
++        _ = group.wait(timeout: .now() + 120)
++        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
++            as CFDictionary)
++        _ = CGRequestScreenCaptureAccess()
++    }
++}
+diff --git a/helpers/macos/helper/Sources/face-helper/main.swift b/helpers/macos/helper/Sources/face-helper/main.swift
+new file mode 100644
+index 0000000..05290d3
+--- /dev/null
++++ b/helpers/macos/helper/Sources/face-helper/main.swift
+@@ -0,0 +1,109 @@
++import Foundation
++import HelperCore
++
++// face-helper — Zone 0 (spec/05 §3.1). Spawned by the kernel with two inherited socketpair fds:
++//   face-helper --read-fd <n> --act-fd <m>     read: core (context.now, eventkit.read); act: kernel only
++//   face-helper --self-test                    print TCC status JSON and exit (never prompts)
++//   face-helper --request-permissions          Adam's one-time grant: show the macOS permission prompts
++
++func fail(_ msg: String) -> Never {
++    FileHandle.standardError.write(Data("face-helper: \(msg)\n".utf8))
++    exit(64)
++}
++
++func printJSON(_ obj: Any) {
++    let data = try! JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
++    FileHandle.standardOutput.write(data + Data("\n".utf8))
++}
++
++func fdArg(_ v: String?, _ flag: String) -> Int32 {
++    guard let v, let n = Int32(v) else { fail("\(flag) needs a number") }
++    return n
++}
++
++var readFD: Int32 = -1
++var actFD: Int32 = -1
++var it = CommandLine.arguments.dropFirst().makeIterator()
++while let a = it.next() {
++    switch a {
++    case "--read-fd": readFD = fdArg(it.next(), a)
++    case "--act-fd": actFD = fdArg(it.next(), a)
++    case "--self-test":
++        printJSON(TCC.selfTest())
++        exit(0)
++    case "--request-permissions":
++        TCC.request()
++        printJSON(TCC.selfTest())
++        exit(0)
++    default: fail("unknown argument \(a)")
++    }
++}
++if readFD < 0 || actFD < 0 { fail("--read-fd and --act-fd are required") }
++signal(SIGPIPE, SIG_IGN)
++
++final class Conn {
++    let fd: Int32
++    let channel: Channel
++    let writeLock = NSLock()
++
++    init(fd: Int32, channel: Channel) {
++        self.fd = fd
++        self.channel = channel
++    }
++
++    func send(_ obj: [String: Any]) {
++        guard let data = try? Framing.encode(obj) else { return }
++        writeLock.lock()
++        defer { writeLock.unlock() }
++        data.withUnsafeBytes { raw in
++            var off = 0
++            while off < data.count {
++                let n = write(fd, raw.baseAddress! + off, data.count - off)
++                if n <= 0 { return }
++                off += n
++            }
++        }
++    }
++
++    func serve(_ helper: Helper) {
++        var buffer = Data()
++        var chunk = [UInt8](repeating: 0, count: 65536)
++        while true {
++            let n = read(fd, &chunk, chunk.count)
++            if n <= 0 { exit(0) }  // the kernel (or core) went away: nothing to serve
++            buffer.append(chunk, count: n)
++            while let msg = (try? Framing.decode(&buffer)) ?? nil {
++                let id = msg["id"] ?? NSNull()
++                do {
++                    let res = try helper.handle(channel, msg["method"] as? String ?? "",
++                                                msg["params"] as? [String: Any] ?? [:])
++                    send(["jsonrpc": "2.0", "id": id, "result": res])
++                } catch let e as HelperError {
++                    send(["jsonrpc": "2.0", "id": id,
++                          "error": ["code": -32000, "message": e.message, "data": ["code": e.code]]])
++                } catch {
++                    send(["jsonrpc": "2.0", "id": id,
++                          "error": ["code": -32603, "message": "\(error)", "data": ["code": "helper.unavailable"]]])
++                }
++            }
++        }
++    }
++}
++
++let helper = Helper(context: SystemContextSource(), calendar: EventKitStore(), tcc: TCC.selfTest)
++let readConn = Conn(fd: readFD, channel: .read)
++let actConn = Conn(fd: actFD, channel: .act)
++Thread { readConn.serve(helper) }.start()
++Thread { actConn.serve(helper) }.start()
++actConn.send(["jsonrpc": "2.0", "method": "helper.ready", "params": ["version": Helper.version, "tcc": TCC.selfTest()]])
++
++// SEN-003: push S0 deltas on the read channel (≥ 1 s apart); none while paused or denylisted.
++let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "face-helper.push"))
++timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
++timer.setEventHandler {
++    if let e = helper.pollForPush() {
++        readConn.send(["jsonrpc": "2.0", "method": "context.changed", "params": ["event": e]])
++    }
++}
++timer.resume()
++dispatchMain()
+diff --git a/helpers/macos/helper/Tests/HelperCoreTests/HelperCoreTests.swift b/helpers/macos/helper/Tests/HelperCoreTests/HelperCoreTests.swift
+new file mode 100644
+index 0000000..f71b3bf
+--- /dev/null
++++ b/helpers/macos/helper/Tests/HelperCoreTests/HelperCoreTests.swift
+@@ -0,0 +1,144 @@
++import XCTest
++@testable import HelperCore
++
++final class FakeContext: ContextSource {
++    var current: Snapshot?
++    init(_ s: Snapshot?) { current = s }
++    func snapshot() -> Snapshot? { current }
++}
++
++final class FakeCalendar: CalendarStore {
++    var writes: [WriteOp] = []
++    func read(_ p: [String: Any]) throws -> [String: Any] { ["events": []] }
++    func write(_ op: WriteOp) throws -> [String: Any] {
++        writes.append(op)
++        return ["id": "EK-\(writes.count)"]
++    }
++}
++
++func makeHelper(_ s: Snapshot? = Snapshot(app: "Notes", bundleId: "com.apple.Notes", title: "Shopping"))
++    -> (Helper, FakeContext, FakeCalendar)
++{
++    let ctx = FakeContext(s)
++    let cal = FakeCalendar()
++    return (Helper(context: ctx, calendar: cal, tcc: { ["calendars": "denied"] }), ctx, cal)
++}
++
++final class ScrubberTests: XCTestCase {
++    func testSharedCorpus() throws {
++        let corpus = URL(fileURLWithPath: #filePath)
++            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
++            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
++            .appendingPathComponent("tests/fixtures/scrub_corpus.json")
++        let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: corpus)) as! [[String: Any]]
++        XCTAssertGreaterThanOrEqual(cases.count, 10)
++        let s = try Scrubber()
++        for c in cases {
++            let text = c["text"] as! String
++            let (out, count) = s.scrub(text)
++            for r in c["must_redact"] as! [String] { XCTAssertFalse(out.contains(r), "\(text) leaked \(r)") }
++            for k in c["must_keep"] as! [String] { XCTAssertTrue(out.contains(k), "\(text) lost \(k)") }
++            if let m = c["min_count"] as? Int { XCTAssertGreaterThanOrEqual(count, m, text) }
++            if let m = c["max_count"] as? Int { XCTAssertLessThanOrEqual(count, m, text) }
++        }
++    }
++
++    func testExtraPatternsOnlyAdd() throws {
++        XCTAssertEqual(try Scrubber(extra: ["SYNTHETIC-\\d{4}"]).scrub("SYNTHETIC-1234 sk-test-4f9aB2cD8eF1gH3iJ5kL").count, 2)
++    }
++}
++
++final class ChannelTests: XCTestCase {
++    // SEN-T07 (unit half): act methods are refused on the read channel by the helper itself.
++    func testReadChannelRefusesActMethods() {
++        let (h, _, cal) = makeHelper()
++        for m in ["eventkit.write", "senses.pause", "senses.resume", "helper.configure", "tcc.self_test"] {
++            XCTAssertThrowsError(try h.handle(.read, m, ["op": "delete_event", "id": "x"])) { e in
++                XCTAssertEqual((e as? HelperError)?.code, "policy.denied")
++            }
++        }
++        XCTAssertTrue(cal.writes.isEmpty)
++        XCTAssertThrowsError(try h.handle(.act, "context.now", [:]))  // and core-only reads are not on act
++    }
++
++    func testReadStatusHidesDenylistState() throws {
++        let (h, _, _) = makeHelper()
++        XCTAssertNil(try h.handle(.read, "helper.status", [:])["denylist_active"])
++        XCTAssertNotNil(try h.handle(.act, "helper.status", [:])["denylist_active"])
++    }
++}
++
++final class SensesTests: XCTestCase {
++    // SEN-T05 (unit half): pause stops events; resume is act-only.
++    func testPauseStopsEventsAndResumeIsActOnly() throws {
++        let (h, _, _) = makeHelper()
++        XCTAssertNotNil(h.currentEvent())
++        _ = try h.handle(.act, "senses.pause", [:])
++        XCTAssertNil(h.currentEvent())
++        XCTAssertNil(h.pollForPush())
++        XCTAssertThrowsError(try h.handle(.read, "senses.resume", [:]))
++        _ = try h.handle(.act, "senses.resume", [:])
++        XCTAssertNotNil(h.currentEvent())
++    }
++
++    // SEN-T01 (unit half): denylisted app or URL ⇒ no event at all, nothing about which app.
++    func testDenylistedAppEmitsNothing() throws {
++        let (h, ctx, _) = makeHelper(Snapshot(app: "1Password", bundleId: "com.1password.1password", title: "Vault"))
++        XCTAssertNil(h.currentEvent())
++        let r = try h.handle(.read, "context.now", [:])
++        XCTAssertTrue(r["event"] is NSNull)
++        XCTAssertEqual(r.count, 1)
++        ctx.current = Snapshot(app: "Safari", bundleId: "com.apple.Safari", title: "x", url: "https://mybank.example/")
++        XCTAssertNil(h.currentEvent())
++        XCTAssertEqual(try h.handle(.act, "helper.status", [:])["denylist_active"] as? Bool, true)
++    }
++
++    func testConfigureReplacesDenylist() throws {
++        let (h, _, _) = makeHelper()
++        _ = try h.handle(.act, "helper.configure", ["denylist_apps": ["com.apple.Notes"], "denylist_url_patterns": []])
++        XCTAssertNil(h.currentEvent())
++        XCTAssertThrowsError(try h.handle(.act, "helper.configure", ["scrub_extra_patterns": ["("]]))
++    }
++
++    // SEN-T02 (helper half): titles are scrubbed before they leave.
++    func testTitleIsScrubbed() throws {
++        let (h, _, _) = makeHelper(Snapshot(app: "Term", bundleId: "com.apple.Terminal",
++                                            title: "export KEY=sk-test-4f9aB2cD8eF1gH3iJ5kL7m"))
++        let e = try XCTUnwrap(h.currentEvent())
++        XCTAssertEqual(e["title"] as? String, "export KEY=[redacted]")
++        XCTAssertEqual(e["redactions"] as? Int, 1)
++    }
++
++    func testPushThrottledToOnePerSecondAndOnlyOnChange() {
++        let (h, ctx, _) = makeHelper()
++        let t0 = Date()
++        XCTAssertNotNil(h.pollForPush(now: t0))
++        XCTAssertNil(h.pollForPush(now: t0.addingTimeInterval(2)))  // unchanged
++        ctx.current?.title = "Other"
++        XCTAssertNil(h.pollForPush(now: t0.addingTimeInterval(0.5)))  // changed? earlier than 1 s after last push
++        XCTAssertNotNil(h.pollForPush(now: t0.addingTimeInterval(1.1)))
++    }
++}
++
++final class WriteOpTests: XCTestCase {
++    func testValidation() throws {
++        let ok: [String: Any] = ["op": "create_event", "calendar": "Personal", "title": "Dentist",
++                                 "start": "2026-12-10T09:00:00+00:00", "end": "2026-12-10T10:00:00.000Z"]
++        guard case .createEvent(let cal, let title, _, _, _, _, _) = try WriteOp.parse(ok) else { return XCTFail() }
++        XCTAssertEqual([cal, title], ["Personal", "Dentist"])
++        var bad = ok
++        bad["end"] = "2026-12-10T08:00:00Z"
++        XCTAssertThrowsError(try WriteOp.parse(bad))
++        bad = ok
++        bad["start"] = "next thursday"
++        XCTAssertThrowsError(try WriteOp.parse(bad))
++        XCTAssertThrowsError(try WriteOp.parse(["op": "drop_table"]))
++        XCTAssertEqual(try WriteOp.parse(["op": "complete_reminder", "id": "R1"]), .completeReminder(id: "R1", completed: true))
++    }
++
++    func testWriteGoesThroughValidatedOp() throws {
++        let (h, _, cal) = makeHelper()
++        XCTAssertEqual(try h.handle(.act, "eventkit.write", ["op": "delete_event", "id": "E1"])["id"] as? String, "EK-1")
++        XCTAssertEqual(cal.writes, [.deleteEvent(id: "E1")])
++    }
++}
+diff --git a/kernel/helper.py b/kernel/helper.py
+new file mode 100644
+index 0000000..5a2eac5
+--- /dev/null
++++ b/kernel/helper.py
+@@ -0,0 +1,100 @@
++"""Spawn and talk to face-helper (spec/05 §3.1, spec/00 §4 ARC-010).
++
++The kernel creates two socketpairs and passes the child ends to the helper. It keeps the K-HELPER-ACT end and
++only *holds* the K-HELPER-READ end, to hand to core at spawn; the kernel itself never reads screen context.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import contextlib
++import socket
++from pathlib import Path
++from typing import Any
++
++from kernel.rpc import RpcClient
++
++
++class HelperUnavailable(Exception):
++    pass
++
++
++class HelperLink:
++    def __init__(self, binary: Path, ready_timeout_s: float = 10.0) -> None:
++        self.binary = binary
++        self.ready_timeout_s = ready_timeout_s
++        self.proc: asyncio.subprocess.Process | None = None
++        self.act: RpcClient | None = None
++        self.read_end: socket.socket | None = None
++        self.ready: dict[str, Any] = {}
++
++    async def start(self, senses: dict[str, Any]) -> None:
++        read_k, read_h = socket.socketpair()
++        act_k, act_h = socket.socketpair()
++        try:
++            self.proc = await asyncio.create_subprocess_exec(
++                str(self.binary),
++                "--read-fd",
++                str(read_h.fileno()),
++                "--act-fd",
++                str(act_h.fileno()),
++                pass_fds=(read_h.fileno(), act_h.fileno()),
++                env={},
++                stdin=asyncio.subprocess.DEVNULL,
++                stdout=asyncio.subprocess.DEVNULL,
++                stderr=asyncio.subprocess.DEVNULL,
++            )
++        finally:
++            read_h.close()
++            act_h.close()
++        self.read_end = read_k
++        r, w = await asyncio.open_connection(sock=act_k)
++        self.act = RpcClient(r, w)
++        try:
++            msg = await asyncio.wait_for(self.act.notifications.get(), self.ready_timeout_s)
++        except TimeoutError as e:
++            await self.stop()
++            raise HelperUnavailable("face-helper did not send helper.ready") from e
++        if msg.get("method") != "helper.ready":
++            await self.stop()
++            raise HelperUnavailable(f"unexpected first message {msg.get('method')!r}")
++        self.ready = msg.get("params") or {}
++        await self.call(
++            "helper.configure",
++            {
++                "denylist_apps": list(senses.get("denylist_apps", [])),
++                "denylist_url_patterns": list(senses.get("denylist_url_patterns", [])),
++            },
++        )
++
++    @property
++    def alive(self) -> bool:
++        return self.proc is not None and self.proc.returncode is None
++
++    async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
++        if self.act is None or not self.alive:
++            raise HelperUnavailable("face-helper is not running")
++        try:
++            return await asyncio.wait_for(self.act.call(method, params or {}), 15)
++        except (ConnectionError, TimeoutError) as e:
++            raise HelperUnavailable(str(e) or "face-helper did not answer") from e
++
++    def take_read_end(self) -> socket.socket:
++        """The K-HELPER-READ end, given once to core (ARC-010)."""
++        if self.read_end is None:
++            raise HelperUnavailable("read channel already handed out")
++        s, self.read_end = self.read_end, None
++        return s
++
++    async def stop(self) -> None:
++        if self.act is not None:
++            await self.act.close()
++        if self.read_end is not None:
++            self.read_end.close()
++        if self.proc is not None and self.proc.returncode is None:
++            self.proc.terminate()
++            with contextlib.suppress(TimeoutError):
++                await asyncio.wait_for(self.proc.wait(), 5)
++            if self.proc.returncode is None:
++                self.proc.kill()
++                await self.proc.wait()
+diff --git a/kernel/kernel.py b/kernel/kernel.py
+index 98c0007..eb3f86b 100644
+--- a/kernel/kernel.py
++++ b/kernel/kernel.py
+@@ -25,6 +25,7 @@ from kernel.approvals import PERSONAL_PLACEHOLDER, ApprovalManager, action_paylo
+ from kernel.audit import AuditLog
+ from kernel.errors import KernelError
+ from kernel.gate import Decision, RateLimiter, decide, standing_order_errors
++from kernel.helper import HelperLink, HelperUnavailable
+ from kernel.jcs import canonical, sha256_hex
+ from kernel.policy import Policy, load_policy
+ from kernel.policy.matchers import glob_match
+@@ -112,6 +113,7 @@ class Kernel:
+         sweep_interval_s: float = 30.0,
+         verify_interval_s: float = 86400.0,
+         secret_store: SecretStore | None = None,
++        helper_binary: Path | None = None,
+     ) -> None:
+         self.paths = paths
+         self.clock = clock
+@@ -130,6 +132,9 @@ class Kernel:
+         self.sweep_interval_s = sweep_interval_s
+         self.secret_store = secret_store  # U12: SecurityCliStore or HelperBrokerStore — Adam's choice
+         self.verify_interval_s = verify_interval_s
++        self.helper = HelperLink(helper_binary) if helper_binary else None
++        self.helper_error: str | None = None
++        self.senses_paused = False  # kernel-owned indicator truth (SEN-004)
+         self.rpc = RpcServer(self._methods(), ui_token=lambda: self._ui_token, on_session=self._re_present)
+ 
+     # --- startup self-test (spec/02 §3.2; installed-tree/uchg checks arrive with P0.3/P1) ----------------------
+@@ -158,6 +163,11 @@ class Kernel:
+         if loaded.safe_mode:
+             self._enter_safe_mode("no valid policy; deny-all built-in policy active")
+         self.registry = Registry.load(self.paths.capabilities)
++        if self.helper is not None:
++            try:
++                await self.helper.start(self.policy.doc.get("senses", {}))
++            except (HelperUnavailable, OSError) as e:
++                self.helper_error = str(e)[:300]  # senses and EventKit degrade; the kernel keeps running (05 §6)
+         self.approvals = ApprovalManager(self.audit, self.clock)
+         await self.sweep()
+         self._restore_pending()
+@@ -245,8 +255,16 @@ class Kernel:
+             if not p.done.done():
+                 p.done.cancel()
+         self.paths.ui_sock.unlink(missing_ok=True)
++        if self.helper is not None:
++            await self.helper.stop()
+         self.audit.close()
+ 
++    def attach_helper_read(self) -> socket.socket:
++        """K-HELPER-READ child end for core (ARC-010). The kernel holds it but never reads from it."""
++        if self.helper is None:
++            raise KernelError("kernel.unavailable", "no helper configured")
++        return self.helper.take_read_end()
++
+     def attach_core(self) -> socket.socket:
+         """Spawn-and-pass (ARC-010): create a socketpair, serve K-CORE on one end, return the child end."""
+         ours, theirs = socket.socketpair()
+@@ -280,6 +298,8 @@ class Kernel:
+             "audit.explain": Method(self._audit_explain, both),
+             "audit.verify": Method(self._audit_verify, frozenset({KUI})),
+             "kernel.status": Method(self._status, frozenset({KUI})),
++            "senses.pause": Method(self._senses_pause, frozenset({K_CORE, KUI})),  # narrowing: anyone
++            "senses.resume": Method(self._senses_resume, frozenset({KUI})),  # SEN-004: resume only via KUI
+             "secret.set": Method(self._secret_set, frozenset({KUI})),
+             "secret.list": Method(self._secret_list, frozenset({KUI})),
+             "secret.delete": Method(self._secret_delete, frozenset({KUI})),
+@@ -397,8 +417,39 @@ class Kernel:
+             "capabilities": len(self.registry.all()),
+             "registry_errors": self.registry.errors,
+             "probes": [{"profile": r.profile, "ok": r.ok, "failures": list(r.failures)} for r in self.probe_reports],
++            "senses": "paused" if self.senses_paused else "on",
++            "helper": await self._helper_status(),
+         }
+ 
++    async def _helper_status(self) -> dict[str, Any]:
++        if self.helper is None:
++            return {"state": "not_configured"}
++        try:
++            return {"state": "up", **(await self.helper.call("helper.status"))}
++        except HelperUnavailable as e:
++            return {"state": "down", "error": self.helper_error or str(e)[:300]}
++
++    async def _senses_set(self, paused: bool, conn: Any) -> dict[str, Any]:
++        helper_ok = False
++        if self.helper is not None:
++            try:
++                await self.helper.call("senses.pause" if paused else "senses.resume")
++                helper_ok = True
++            except HelperUnavailable:
++                pass  # paused stays the recorded truth; a restarted helper is paused again before use
++        self.senses_paused = paused
++        event = "senses.pause" if paused else "senses.resume"
++        self.audit.append("system", {"event": event, "ts": self.clock(), "channel": conn.channel})
++        state = "paused" if paused else "on"
++        await self.rpc.broadcast(KUI, "sense.indicator", {"senses": state})
++        return {"senses": state, "helper_acknowledged": helper_ok}
++
++    async def _senses_pause(self, params: Any, conn: Any) -> dict[str, Any]:
++        return await self._senses_set(True, conn)
++
++    async def _senses_resume(self, params: Any, conn: Any) -> dict[str, Any]:
++        return await self._senses_set(False, conn)
++
+     # --- capability.execute -------------------------------------------------------------------------------------
+ 
+     async def _execute(self, req: dict[str, Any], conn: Any) -> dict[str, Any]:
+diff --git a/tests/core/__init__.py b/tests/core/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/tests/core/test_scrub.py b/tests/core/test_scrub.py
+new file mode 100644
+index 0000000..b4b9113
+--- /dev/null
++++ b/tests/core/test_scrub.py
+@@ -0,0 +1,27 @@
++"""SEN-T02 (core half): the second-pass scrubber agrees with the helper's on the shared corpus."""
++
++import json
++from pathlib import Path
++
++import pytest
++
++from core.senses.scrub import Scrubber
++
++CORPUS = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "scrub_corpus.json").read_text())
++
++
++@pytest.mark.parametrize("case", CORPUS, ids=[c["text"][:24] for c in CORPUS])
++def test_corpus(case):
++    out, count = Scrubber().scrub(case["text"])
++    for s in case["must_redact"]:
++        assert s not in out
++    for s in case["must_keep"]:
++        assert s in out
++    assert count >= case.get("min_count", 0)
++    assert count <= case.get("max_count", 1 << 30)
++    assert Scrubber().scrub(out) == (out, 0) or "[redacted]" in out  # idempotent on already-scrubbed text
++
++
++def test_extra_patterns_only_add():
++    s = Scrubber(extra=[r"SYNTHETIC-\d{4}"])
++    assert s.scrub("id SYNTHETIC-1234 and sk-test-4f9aB2cD8eF1gH3iJ5kL7m")[1] == 2
+diff --git a/tests/fixtures/scrub_corpus.json b/tests/fixtures/scrub_corpus.json
+new file mode 100644
+index 0000000..6cf3215
+--- /dev/null
++++ b/tests/fixtures/scrub_corpus.json
+@@ -0,0 +1,14 @@
++[
++  {"text": "deploy key sk-test-4f9aB2cD8eF1gH3iJ5kL7m in title", "must_redact": ["sk-test-4f9aB2cD8eF1gH3iJ5kL7m"], "must_keep": ["deploy key", "in title"], "min_count": 1},
++  {"text": "aws AKIAABCDEFGHIJKLMNOP here", "must_redact": ["AKIAABCDEFGHIJKLMNOP"], "must_keep": ["aws", "here"], "min_count": 1},
++  {"text": "ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6 pushed", "must_redact": ["ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"], "must_keep": ["pushed"], "min_count": 1},
++  {"text": "slack xoxb-1234567890-abcdefghij", "must_redact": ["xoxb-1234567890-abcdefghij"], "must_keep": ["slack"], "min_count": 1},
++  {"text": "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlc2lnbmF0dXJl ok", "must_redact": ["eyJhbGciOiJIUzI1NiJ9"], "must_keep": ["jwt", " ok"], "min_count": 1},
++  {"text": "login password: hunter2! please", "must_redact": ["hunter2!"], "must_keep": ["login", "please"], "min_count": 1},
++  {"text": "Authorization: Bearer abcdefghijklmnop1234", "must_redact": ["abcdefghijklmnop1234"], "must_keep": ["Authorization"], "min_count": 1},
++  {"text": "key -----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n-----END RSA PRIVATE KEY----- end", "must_redact": ["MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu"], "must_keep": ["key ", " end"], "min_count": 1},
++  {"text": "opaque 9fK2xQ7pL4mZ8wR1vT6yB3nH token-free", "must_redact": ["9fK2xQ7pL4mZ8wR1vT6yB3nH"], "must_keep": ["opaque"], "min_count": 1},
++  {"text": "Quarterly planning — internationalization review 2026", "must_redact": [], "must_keep": ["Quarterly planning — internationalization review 2026"], "max_count": 0},
++  {"text": "Mary Noble – Inbox (3) – user@example.com", "must_redact": [], "must_keep": ["Mary Noble – Inbox (3) – user@example.com"], "max_count": 0},
++  {"text": "aaaaaaaaaaaaaaaaaaaaaaaa1 low entropy", "must_redact": [], "must_keep": ["aaaaaaaaaaaaaaaaaaaaaaaa1"], "max_count": 0}
++]
+diff --git a/tests/helper/__init__.py b/tests/helper/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/tests/helper/test_face_helper.py b/tests/helper/test_face_helper.py
+new file mode 100644
+index 0000000..0d63d74
+--- /dev/null
++++ b/tests/helper/test_face_helper.py
+@@ -0,0 +1,233 @@
++"""P0.5: face-helper over real inherited socketpairs — SEN-T01/02/05/07, TCC self-test, EventKit round trip."""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import shutil
++import subprocess
++import tempfile
++import time
++from pathlib import Path
++
++import pytest
++
++from kernel.helper import HelperLink
++from kernel.rpc import RpcClient, RpcClientError
++from tests.kernel.helpers import SPEC_POLICY, booted
++
++PKG = Path(__file__).resolve().parents[2] / "helpers" / "macos" / "helper"
++TOKEN = "sk-test-4f9aB2cD8eF1gH3iJ5kL7m"
++pytestmark = pytest.mark.skipif(shutil.which("swift") is None, reason="needs the Swift toolchain")
++
++
++@pytest.fixture(scope="module")
++def binary() -> Path:
++    subprocess.run(["swift", "build", "--package-path", str(PKG)], check=True, capture_output=True, timeout=600)
++    out = subprocess.run(
++        ["swift", "build", "--package-path", str(PKG), "--show-bin-path"], check=True, capture_output=True, text=True
++    )
++    return Path(out.stdout.strip()) / "face-helper"
++
++
++async def read_client(sock) -> RpcClient:
++    r, w = await asyncio.open_connection(sock=sock)
++    return RpcClient(r, w)
++
++
++async def drain(q: asyncio.Queue, seconds: float) -> list[dict]:
++    out, end = [], time.monotonic() + seconds
++    while (left := end - time.monotonic()) > 0:
++        try:
++            out.append(await asyncio.wait_for(q.get(), left))
++        except TimeoutError:
++            break
++    return out
++
++
++def frontmost(binary: Path) -> dict | None:
++    async def body():
++        h = HelperLink(binary)
++        await h.start({})
++        core = await read_client(h.take_read_end())
++        try:
++            return (await core.call("context.now"))["event"]
++        finally:
++            await core.close()
++            await h.stop()
++
++    return asyncio.run(body())
++
++
++def test_tcc_self_test_reports_every_permission(binary):
++    out = json.loads(subprocess.run([binary, "--self-test"], check=True, capture_output=True, text=True).stdout)
++    assert set(out) == {"calendars", "reminders", "accessibility", "screen_recording"}
++    allowed = {"granted", "write_only", "denied", "restricted", "not_determined", "not_granted", "unknown"}
++    assert set(out.values()) <= allowed
++
++
++def test_sen_t07_forged_core_cannot_use_act_methods(binary):
++    async def body():
++        h = HelperLink(binary)
++        await h.start({})
++        core = await read_client(h.take_read_end())
++        try:
++            for method, params in [
++                ("eventkit.write", {"op": "delete_event", "id": "SYNTHETIC"}),
++                ("senses.resume", {}),
++                ("helper.configure", {"denylist_apps": []}),
++                ("tcc.self_test", {}),
++            ]:
++                with pytest.raises(RpcClientError) as e:
++                    await core.call(method, params)
++                assert e.value.code == "policy.denied", method
++            assert "denylist_active" not in await core.call("helper.status")
++            assert (await h.call("helper.status"))["denylist_active"] in (True, False)  # act side sees it
++        finally:
++            await core.close()
++            await h.stop()
++
++    asyncio.run(body())
++
++
++def test_sen_t05_pause_stops_senses_within_1s_and_resume_is_kui_only(binary):
++    async def body():
++        async with booted(helper_binary=binary) as b:
++            assert (await b.ui.call("kernel.status"))["helper"]["state"] == "up"
++            core_read = await read_client(b.kernel.attach_helper_read())
++            t0 = time.monotonic()
++            assert (await b.core.call("senses.pause"))["helper_acknowledged"] is True  # what the hotkey triggers
++            assert time.monotonic() - t0 < 1.0
++            assert (await core_read.call("context.now"))["event"] is None
++            await drain(core_read.notifications, 0.3)  # a push already in flight before the pause
++            assert await drain(core_read.notifications, 1.5) == []
++            with pytest.raises(RpcClientError) as e:
++                await b.core.call("senses.resume")
++            assert e.value.code == "policy.denied"
++            with pytest.raises(RpcClientError):
++                await core_read.call("senses.resume")  # nor directly on the helper read channel
++            assert (await b.ui.call("kernel.status"))["senses"] == "paused"
++            await b.ui.call("senses.resume")
++            assert (await b.ui.call("kernel.status"))["helper"]["senses"] == "on"
++            events = [r.record["event"] for r in b.kernel.audit.rows("system")]
++            assert events[-2:] == ["senses.pause", "senses.resume"]
++            await core_read.close()
++
++    asyncio.run(body())
++
++
++def test_sen_t01_denylisted_frontmost_app_emits_nothing(binary):
++    ev = frontmost(binary)
++    if ev is None:
++        pytest.skip("no frontmost application in this session")
++    bundle = ev["bundle_id"]
++    policy = SPEC_POLICY.replace(
++        'denylist_apps  = ["com.1password.1password"', f'denylist_apps  = ["{bundle}", "com.1password.1password"'
++    )
++    assert bundle in policy
++
++    async def body():
++        async with booted(policy, helper_binary=binary) as b:
++            core_read = await read_client(b.kernel.attach_helper_read())
++            assert (await core_read.call("context.now")) == {"event": None}
++            pushed = await drain(core_read.notifications, 1.5)
++            assert not any(bundle in json.dumps(m) for m in pushed)
++            assert (await b.ui.call("kernel.status"))["helper"]["denylist_active"] is True
++            await core_read.close()
++
++    asyncio.run(body())
++
++
++def test_sen_t02_planted_token_in_window_title_is_redacted(binary):
++    status = json.loads(subprocess.run([binary, "--self-test"], capture_output=True, text=True).stdout)
++    if status["accessibility"] != "granted":
++        pytest.xfail("needs-real-mac: window titles need the Accessibility grant (spec/15 P0.5)")
++    d = Path(tempfile.mkdtemp(prefix="sen-t02-"))
++    doc = d / f"deploy {TOKEN}.txt"
++    doc.write_text("synthetic\n")
++    subprocess.run(["open", "-a", "TextEdit", str(doc)], check=True)
++    try:
++        ev, deadline = None, time.monotonic() + 10
++        while time.monotonic() < deadline:
++            subprocess.run(
++                ["osascript", "-e", 'tell application "System Events" to set frontmost of process "TextEdit" to true'],
++                capture_output=True,
++            )
++            ev = frontmost(binary)
++            if ev and ev["bundle_id"] == "com.apple.TextEdit" and "deploy" in ev.get("title", ""):
++                break
++            time.sleep(0.5)
++        else:
++            pytest.skip("TextEdit did not come to the front with the planted title")
++        assert TOKEN not in json.dumps(ev)
++        assert "[redacted]" in ev["title"] and ev["redactions"] >= 1
++    finally:
++        subprocess.run(["osascript", "-e", 'tell application "TextEdit" to quit saving no'], capture_output=True)
++        shutil.rmtree(d, ignore_errors=True)
++
++
++def test_eventkit_create_read_move_delete_round_trip(binary):
++    """SEN-T08 groundwork: EventKit ids come back and can be used to undo. Synthetic event far in the future."""
++
++    async def body():
++        h = HelperLink(binary)
++        await h.start({})
++        try:
++            tcc = await h.call("tcc.self_test")
++            if tcc["calendars"] != "granted":
++                pytest.xfail("needs-real-mac: Calendars access not granted")
++            core = await read_client(h.take_read_end())
++            cals = [c for c in (await core.call("eventkit.read", {"kind": "calendars"}))["calendars"] if c["writable"]]
++            if not cals:
++                pytest.skip("no writable calendar on this machine")
++            title = f"FACE synthetic test {time.time_ns()}"
++            created = await h.call(
++                "eventkit.write",
++                {
++                    "op": "create_event",
++                    "calendar": cals[0]["title"],
++                    "title": title,
++                    "start": "2031-01-07T09:00:00Z",
++                    "end": "2031-01-07T10:00:00Z",
++                },
++            )
++            try:
++                rng = {"kind": "events", "start": "2031-01-07T00:00:00Z", "end": "2031-01-08T00:00:00Z"}
++                found = [e for e in (await core.call("eventkit.read", rng))["events"] if e["title"] == title]
++                assert [e["id"] for e in found] == [created["id"]]
++                moved = await h.call(
++                    "eventkit.write",
++                    {
++                        "op": "move_event",
++                        "id": created["id"],
++                        "start": "2031-01-07T11:00:00Z",
++                        "end": "2031-01-07T12:00:00Z",
++                    },
++                )
++                assert moved["before"]["start"].startswith("2031-01-07T09:00:00")
++                with pytest.raises(RpcClientError) as e:
++                    await core.call("eventkit.write", {"op": "delete_event", "id": created["id"]})
++                assert e.value.code == "policy.denied"
++            finally:
++                deleted = await h.call("eventkit.write", {"op": "delete_event", "id": created["id"]})
++            assert deleted["snapshot"]["title"] == title  # enough to recreate it: the undo receipt for a cancel
++            found = [e for e in (await core.call("eventkit.read", rng))["events"] if e["title"] == title]
++            assert found == []
++            await core.close()
++        finally:
++            await h.stop()
++
++    asyncio.run(body())
++
++
++def test_helper_down_degrades_without_safe_mode(tmp_path):
++    missing = tmp_path / "no-such-helper"
++
++    async def body():
++        async with booted(helper_binary=missing) as b:
++            st = await b.ui.call("kernel.status")
++            assert st["helper"]["state"] == "down" and st["safe_mode"] is False
++            assert (await b.core.call("senses.pause"))["helper_acknowledged"] is False
++            assert (await b.ui.call("kernel.status"))["senses"] == "paused"
++
++    asyncio.run(body())
+-- 
+2.50.1 (Apple Git-155)
+

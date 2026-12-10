@@ -1,0 +1,26 @@
+# spec-conflict issues to file (no issue access from this session)
+
+## 1. core.sb (02 §3.1) cannot start Homebrew Python — missing file-read-metadata on /opt
+
+**Where:** `spec/02-kernel.md` §3.1, `<!-- sb:core -->`.
+
+The profile intends "read-only system + interpreter" and allows `file-read*` on `(subpath "/opt/homebrew")`. On macOS 26.6.2 arm64 the verbatim profile fails before user code:
+
+    $ sandbox-exec -f core.sb /opt/homebrew/bin/python3.12 -I -c 'print(1)'
+    python3.12: realpath: /opt/homebrew/bin/: Operation not permitted
+
+`realpath()` needs `file-read-metadata` on `/opt` itself. Adding exactly `(allow file-read-metadata (literal "/opt"))` makes it start; all deny probes still hold (kernel-tree read/write/flags, chflags and /bin/ls exec, kernel-ui.sock connect, outbound network → EPERM).
+
+Also worth stating in the spec: placeholders must be substituted with *resolved* paths (`/private/tmp/...`, not `/tmp/...`). Sandbox rules match real paths, so a symlinked `<FACE_KERNEL>` silently disables the kernel-tree deny (observed: writes and chflags into the kernel tree were ALLOWED with an unresolved `/tmp/...` substitution). The P0.2 generator resolves paths.
+
+P0.2 behaviour meanwhile: `core.sb` is generated verbatim; the KER-013 probe suite has a positive control (probe must start), so on a Homebrew interpreter the core profile fails closed → safe mode. An xfail test (`test_core_profile_passes_every_probe`) tracks this.
+
+Decision needed (Adam): add the `/opt` metadata rule (or broader ancestor-metadata rule) to the spec profile, or pin the core interpreter to a location the profile already covers.
+
+## 2. PolicyFile `tiers.T1 = "auto"` has no ActionRecord approval mode
+
+`policy.json` allows `tiers.T1 ∈ {auto, standing_order, ask, deny}`, but `ActionRecord.approval.mode` is `auto_t0 | standing_order | human | none_denied` and the §7.1 table has no row for T1 auto. An auto-run T1 call cannot be recorded truthfully. P0.2 treats `T1 = "auto"` exactly like `"standing_order"` (auto only with a matching order, else ask). Decision needed: remove `auto` from the T1 enum, or add an approval mode (e.g. `auto_policy`) and a §7.1 row.
+
+## 3. core.sb (02 §3.1) has no `process-fork`, so its exec allowlist is unusable
+
+Under the verbatim profile (plus the /opt fix from #1), `subprocess.run(["/usr/bin/true"])` and `["/usr/bin/git", "--version"]` both fail with EPERM: `(deny default)` denies `process-fork`, which posix_spawn/fork need, so the allowlisted `git` (DAT-084 vault commits) and `true` can never run. Adding `(allow process-fork)` makes `true` and `git` run while `/bin/ls` stays denied (the exec allowlist then works as written). P0.2 generates the profile verbatim (more restrictive, not less); decision needed: add `(allow process-fork)` to the spec profile, or drop the exec allowlist and route git through another path.

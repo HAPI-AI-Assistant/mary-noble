@@ -1,0 +1,2396 @@
+From 68bd6ecbb31b6a8832520f2a025a16d2b6638add Mon Sep 17 00:00:00 2001
+From: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 14:26:50 -0800
+Subject: [PATCH] P0.3: approvals restart/expiry, undo by receipt, audit
+ query/explain, face CLI, approver panel
+
+Co-Authored-By: bot_apk <apk@cognition.ai>
+---
+ .github/workflows/ci.yml                      |   2 +
+ .gitignore                                    |   4 +
+ README.md                                     |   6 +
+ helpers/macos/approver/Package.swift          |  13 +
+ helpers/macos/approver/README.md              |  16 +
+ .../Sources/ApproverCore/Approval.swift       |  80 ++++
+ .../Sources/ApproverCore/Framing.swift        |  45 ++
+ .../Sources/ApproverCore/KUIClient.swift      |  82 ++++
+ .../approver/Sources/face-approver/main.swift | 192 +++++++++
+ .../ApproverCoreTests/ApproverCoreTests.swift |  58 +++
+ kernel/cli.py                                 | 372 +++++++++++++++++
+ kernel/kernel.py                              | 384 +++++++++++++++++-
+ kernel/registry.py                            |  10 +-
+ kernel/rpc/__init__.py                        |  37 +-
+ kernel/worker_shim.py                         |  10 +-
+ kernel/workers.py                             |   2 +
+ pyproject.toml                                |   4 +
+ .../builtin/notes.fixture_append/undo.py      |   2 +
+ .../generated/notes.gen_append/undo.py        |   2 +
+ .../vault/memory/people/sam-example.md        |  19 +
+ tests/fixtures/vault/memory/prefs/broken.md   |   6 +
+ .../vault/memory/prefs/old-default.md         |  18 +
+ .../memory/prefs/personal-calendar-default.md |  19 +
+ tests/kernel/helpers.py                       |   9 +-
+ tests/kernel/test_approvals.py                | 304 ++++++++++++++
+ tests/kernel/test_approver_panel.py           |  59 +++
+ tests/kernel/test_cli.py                      |  95 +++++
+ tests/kernel/test_kernel_flow.py              |   4 +-
+ 28 files changed, 1828 insertions(+), 26 deletions(-)
+ create mode 100644 helpers/macos/approver/Package.swift
+ create mode 100644 helpers/macos/approver/README.md
+ create mode 100644 helpers/macos/approver/Sources/ApproverCore/Approval.swift
+ create mode 100644 helpers/macos/approver/Sources/ApproverCore/Framing.swift
+ create mode 100644 helpers/macos/approver/Sources/ApproverCore/KUIClient.swift
+ create mode 100644 helpers/macos/approver/Sources/face-approver/main.swift
+ create mode 100644 helpers/macos/approver/Tests/ApproverCoreTests/ApproverCoreTests.swift
+ create mode 100644 kernel/cli.py
+ create mode 100644 tests/fixtures/capabilities/builtin/notes.fixture_append/undo.py
+ create mode 100644 tests/fixtures/capabilities/generated/notes.gen_append/undo.py
+ create mode 100644 tests/fixtures/vault/memory/people/sam-example.md
+ create mode 100644 tests/fixtures/vault/memory/prefs/broken.md
+ create mode 100644 tests/fixtures/vault/memory/prefs/old-default.md
+ create mode 100644 tests/fixtures/vault/memory/prefs/personal-calendar-default.md
+ create mode 100644 tests/kernel/test_approvals.py
+ create mode 100644 tests/kernel/test_approver_panel.py
+ create mode 100644 tests/kernel/test_cli.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index dcb73b9..2c3c231 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -28,5 +28,7 @@ jobs:
+         run: python tools/check_spec.py
+       - name: Schema drift (DAT-007)
+         run: python tools/gen_schemas.py --check
++      - name: Approver panel (Swift unit tests)
++        run: swift test --package-path helpers/macos/approver
+       - name: Tests
+         run: pytest
+diff --git a/.gitignore b/.gitignore
+index e8b8e40..88e4aa1 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -35,3 +35,7 @@ dist/
+ .ruff_cache/
+ .pytest_cache/
+ *.egg-info/
++
++# Swift
++.build/
++.swiftpm/
+diff --git a/README.md b/README.md
+index 781b74d..4f73463 100644
+--- a/README.md
++++ b/README.md
+@@ -44,6 +44,12 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+ ```
+ 
+ Kernel tests under `tests/kernel/` run real sandboxed workers via `/usr/bin/sandbox-exec` (macOS only; skipped elsewhere).
++
++`face` (installed by `pip install -e .`) is the KUI command-line client: `face status`, `face approvals`,
++`face approve|reject <apr_id>`, `face audit [verify]`, `face explain <act_id>`, `face undo <act_id>`,
++`face what-do-you-know --vault <path>`. Point it at a kernel with `--kernel-dir` or `FACE_KERNEL_DIR`.
++Commands from later packages (`wipe`, `secret`, `replay`, `reindex`, `audit purge`) say so and exit 2.
++The Zone 0 approver panel is a Swift package in `helpers/macos/approver/` (`swift test --package-path …`).
+ Synthetic capabilities for them live in `tests/fixtures/capabilities/`. Tests marked `needs_real_mac` are xfailed on the VM.
+ 
+ `kernel/face_schemas/{json,models}`, `core/schemas/` and `migrations/` are generated from `spec/01-data-model.md`; never edit them by hand.
+diff --git a/helpers/macos/approver/Package.swift b/helpers/macos/approver/Package.swift
+new file mode 100644
+index 0000000..bce27cf
+--- /dev/null
++++ b/helpers/macos/approver/Package.swift
+@@ -0,0 +1,13 @@
++// swift-tools-version:5.9
++import PackageDescription
++
++let package = Package(
++    name: "face-approver",
++    platforms: [.macOS(.v14)],
++    products: [.executable(name: "face-approver", targets: ["face-approver"])],
++    targets: [
++        .target(name: "ApproverCore"),
++        .executableTarget(name: "face-approver", dependencies: ["ApproverCore"]),
++        .testTarget(name: "ApproverCoreTests", dependencies: ["ApproverCore"]),
++    ]
++)
+diff --git a/helpers/macos/approver/README.md b/helpers/macos/approver/README.md
+new file mode 100644
+index 0000000..38fd022
+--- /dev/null
++++ b/helpers/macos/approver/README.md
+@@ -0,0 +1,16 @@
++# face-approver (Zone 0)
++
++Kernel-owned approval panel (spec/00 §9, ARC-032..038). Minimal AppKit shell for P0.3: lists pending requests from
++`approval.list_pending`, shows only kernel-rendered facts (model text is labelled "Mary says"), and sends a
++nonce- and hash-bound `approval.respond` with `channel: "approver"` only when a human clicks. T3 and high-attention
++approvals ask once more. Escape rejects; there is no keyboard default for Approve.
++
++```sh
++swift build -c release
++.build/release/face-approver --socket "$KDIR/run/kernel-ui.sock" --token-file "$KDIR/run/ui.token"
++.build/release/face-approver --socket … --token-file … --list   # read-only JSON view
++```
++
++Not yet: kernel-spawned on demand with the token over stdin (`--token-stdin` is ready for it), push notifications
++instead of the 2 s poll, Touch ID step-up (ARC-038, off by default), menu-bar item. Card UX needs Adam's review on a
++real Mac (`needs-real-mac`).
+diff --git a/helpers/macos/approver/Sources/ApproverCore/Approval.swift b/helpers/macos/approver/Sources/ApproverCore/Approval.swift
+new file mode 100644
+index 0000000..62dd5d3
+--- /dev/null
++++ b/helpers/macos/approver/Sources/ApproverCore/Approval.swift
+@@ -0,0 +1,80 @@
++import Foundation
++
++/// The kernel-rendered request (spec/01 ApprovalRequest). Only kernel facts are shown as facts;
++/// `mary_says` is shown separately and labelled as unchecked (ARC-033).
++public struct Fact: Equatable {
++    public let label: String
++    public let value: String
++}
++
++public struct PendingApproval: Equatable {
++    public let id: String
++    public let kind: String
++    public let tier: String
++    public let nonce: String
++    public let payloadHash: String
++    public let summaryPlain: String
++    public let facts: [Fact]
++    public let marySays: String?
++    public let highAttention: Bool
++    public let expiresAt: String
++    public let channelsAllowed: [String]
++
++    public init?(_ d: [String: Any]) {
++        guard let id = d["id"] as? String, let kind = d["kind"] as? String, let tier = d["tier"] as? String,
++              let nonce = d["nonce"] as? String, let hash = d["payload_hash"] as? String,
++              let summary = d["summary_plain"] as? String, let expires = d["expires_at"] as? String,
++              let facts = d["facts"] as? [[String: Any]], let channels = d["channels_allowed"] as? [String]
++        else { return nil }
++        self.id = id
++        self.kind = kind
++        self.tier = tier
++        self.nonce = nonce
++        self.payloadHash = hash
++        self.summaryPlain = summary
++        self.expiresAt = expires
++        self.channelsAllowed = channels
++        self.facts = facts.compactMap { f in
++            guard let l = f["label"] as? String else { return nil }
++            return Fact(label: l, value: f["value"].map { "\($0)" } ?? "")
++        }
++        self.marySays = d["mary_says"] as? String
++        self.highAttention = d["high_attention"] as? Bool ?? false
++    }
++
++    /// The approver may only act on requests the kernel lists it as a channel for.
++    public var approverMayDecide: Bool { channelsAllowed.contains("approver") }
++
++    public var cardText: String {
++        var lines = ["\(summaryPlain)", "", "Tier \(tier)\(highAttention ? " · HIGH ATTENTION" : "")  ·  expires \(expiresAt)", ""]
++        lines += facts.map { "\($0.label): \($0.value)" }
++        if let m = marySays, !m.isEmpty {
++            lines += ["", "Mary says (not checked by the kernel): \(m)"]
++        }
++        return lines.joined(separator: "\n")
++    }
++
++    /// ApprovalDecision bound to this request's nonce and payload hash (spec/02 §5.3).
++    public func decision(_ verdict: String, by: String, at: Date = Date(), reason: String? = nil) -> [String: Any] {
++        precondition(verdict == "approve" || verdict == "reject")
++        var d: [String: Any] = [
++            "schema_version": 1, "approval_id": id, "nonce": nonce, "payload_hash": payloadHash,
++            "decision": verdict, "channel": "approver", "decided_by": String(by.prefix(40)),
++            "decided_at": Self.timestamp(at),
++        ]
++        if let r = reason, !r.isEmpty { d["reason"] = String(r.prefix(1000)) }
++        return d
++    }
++
++    public static func timestamp(_ date: Date) -> String {
++        let f = ISO8601DateFormatter()
++        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
++        f.timeZone = TimeZone(identifier: "UTC")
++        return f.string(from: date)
++    }
++
++    public static func list(_ client: KUIClient) throws -> [PendingApproval] {
++        let res = try client.call("approval.list_pending")
++        return (res["pending"] as? [[String: Any]] ?? []).compactMap(PendingApproval.init)
++    }
++}
+diff --git a/helpers/macos/approver/Sources/ApproverCore/Framing.swift b/helpers/macos/approver/Sources/ApproverCore/Framing.swift
+new file mode 100644
+index 0000000..f54913c
+--- /dev/null
++++ b/helpers/macos/approver/Sources/ApproverCore/Framing.swift
+@@ -0,0 +1,45 @@
++import Foundation
++
++/// spec/00 §8: every message is a 4-byte big-endian length followed by that many bytes of UTF-8 JSON.
++public enum Framing {
++    public static let maxFrame = 1 << 20
++
++    public static func encode(_ object: Any) throws -> Data {
++        let body = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
++        guard body.count <= maxFrame else { throw KUIError.frameTooLarge(body.count) }
++        var length = UInt32(body.count).bigEndian
++        return Data(bytes: &length, count: 4) + body
++    }
++
++    /// Pops one complete frame off the front of `buffer`, or returns nil if it is not complete yet.
++    public static func decode(_ buffer: inout Data) throws -> [String: Any]? {
++        guard buffer.count >= 4 else { return nil }
++        let length = buffer.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
++        guard length <= maxFrame else { throw KUIError.frameTooLarge(length) }
++        guard buffer.count >= 4 + length else { return nil }
++        let body = buffer.subdata(in: buffer.startIndex + 4 ..< buffer.startIndex + 4 + length)
++        buffer.removeFirst(4 + length)
++        guard let obj = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
++            throw KUIError.protocolError("frame is not a JSON object")
++        }
++        return obj
++    }
++}
++
++public enum KUIError: Error, CustomStringConvertible, Equatable {
++    case frameTooLarge(Int)
++    case protocolError(String)
++    case connect(String)
++    case closed
++    case refused(code: String, message: String)
++
++    public var description: String {
++        switch self {
++        case .frameTooLarge(let n): return "frame too large (\(n) bytes)"
++        case .protocolError(let m): return "protocol error: \(m)"
++        case .connect(let m): return "cannot reach the kernel: \(m)"
++        case .closed: return "the kernel closed the connection"
++        case .refused(let code, let message): return "refused: \(code): \(message)"
++        }
++    }
++}
+diff --git a/helpers/macos/approver/Sources/ApproverCore/KUIClient.swift b/helpers/macos/approver/Sources/ApproverCore/KUIClient.swift
+new file mode 100644
+index 0000000..eef29b3
+--- /dev/null
++++ b/helpers/macos/approver/Sources/ApproverCore/KUIClient.swift
+@@ -0,0 +1,82 @@
++import Foundation
++
++/// Blocking client for `kernel-ui.sock` (KUI). Server notifications that arrive while waiting are queued.
++public final class KUIClient {
++    private let fd: Int32
++    private var buffer = Data()
++    private var nextID = 1
++    public private(set) var notifications: [[String: Any]] = []
++
++    public init(socketPath: String) throws {
++        fd = socket(AF_UNIX, SOCK_STREAM, 0)
++        guard fd >= 0 else { throw KUIError.connect(String(cString: strerror(errno))) }
++        var addr = sockaddr_un()
++        addr.sun_family = sa_family_t(AF_UNIX)
++        let pathBytes = Array(socketPath.utf8)
++        guard pathBytes.count < MemoryLayout.size(ofValue: addr.sun_path) else {
++            close(fd)
++            throw KUIError.connect("socket path too long")
++        }
++        withUnsafeMutableBytes(of: &addr.sun_path) { raw in
++            raw.copyBytes(from: pathBytes)
++            raw[pathBytes.count] = 0
++        }
++        let rc = withUnsafePointer(to: &addr) {
++            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
++                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
++            }
++        }
++        guard rc == 0 else {
++            let msg = String(cString: strerror(errno))
++            close(fd)
++            throw KUIError.connect(msg)
++        }
++    }
++
++    deinit { close(fd) }
++
++    public func hello(token: String) throws {
++        _ = try call("session.hello", ["token": token])
++    }
++
++    public func call(_ method: String, _ params: [String: Any] = [:]) throws -> [String: Any] {
++        let id = nextID
++        nextID += 1
++        try send(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
++        while true {
++            let msg = try receive()
++            if let rid = msg["id"] as? Int, rid == id {
++                if let err = msg["error"] as? [String: Any] {
++                    let data = err["data"] as? [String: Any] ?? [:]
++                    throw KUIError.refused(
++                        code: data["code"] as? String ?? "error",
++                        message: data["user_message"] as? String ?? err["message"] as? String ?? "")
++                }
++                return msg["result"] as? [String: Any] ?? [:]
++            }
++            if msg["method"] != nil { notifications.append(msg) }
++        }
++    }
++
++    private func send(_ obj: [String: Any]) throws {
++        let data = try Framing.encode(obj)
++        try data.withUnsafeBytes { raw in
++            var off = 0
++            while off < data.count {
++                let n = write(fd, raw.baseAddress! + off, data.count - off)
++                if n <= 0 { throw KUIError.closed }
++                off += n
++            }
++        }
++    }
++
++    private func receive() throws -> [String: Any] {
++        var chunk = [UInt8](repeating: 0, count: 65536)
++        while true {
++            if let msg = try Framing.decode(&buffer) { return msg }
++            let n = read(fd, &chunk, chunk.count)
++            if n <= 0 { throw KUIError.closed }
++            buffer.append(chunk, count: n)
++        }
++    }
++}
+diff --git a/helpers/macos/approver/Sources/face-approver/main.swift b/helpers/macos/approver/Sources/face-approver/main.swift
+new file mode 100644
+index 0000000..4f17834
+--- /dev/null
++++ b/helpers/macos/approver/Sources/face-approver/main.swift
+@@ -0,0 +1,192 @@
++import AppKit
++import ApproverCore
++
++// face-approver — Zone 0 approval surface (spec/00 §9). It shows only kernel-rendered facts and sends a decision
++// only when a human clicks. Nothing here decides on its own.
++//
++//   face-approver --socket <kernel-ui.sock> (--token-file <path> | --token-stdin) [--list]
++
++struct Options {
++    var socket = ""
++    var token = ""
++    var list = false
++    var decidedBy = NSUserName()
++}
++
++func parseOptions() -> Options {
++    var o = Options()
++    var it = CommandLine.arguments.dropFirst().makeIterator()
++    func fail(_ msg: String) -> Never {
++        FileHandle.standardError.write(Data("face-approver: \(msg)\n".utf8))
++        exit(64)
++    }
++    func need(_ v: String?, _ msg: String) -> String {
++        guard let v else { fail(msg) }
++        return v
++    }
++    while let a = it.next() {
++        switch a {
++        case "--socket": o.socket = need(it.next(), "--socket needs a path")
++        case "--token-file":
++            let p = need(it.next(), "--token-file needs a path")
++            o.token = need(try? String(contentsOfFile: p, encoding: .utf8), "cannot read \(p)")
++        case "--token-stdin": o.token = need(readLine(), "no token on stdin")  // kernel hands it over at spawn
++        case "--as": o.decidedBy = need(it.next(), "--as needs a name")
++        case "--list": o.list = true
++        default: fail("unknown argument \(a)")
++        }
++    }
++    if o.socket.isEmpty || o.token.isEmpty { fail("--socket and a token are required") }
++    o.token = o.token.trimmingCharacters(in: .whitespacesAndNewlines)
++    return o
++}
++
++let options = parseOptions()
++
++func connect() throws -> KUIClient {
++    let c = try KUIClient(socketPath: options.socket)
++    try c.hello(token: options.token)
++    return c
++}
++
++if options.list {
++    // Non-interactive read-only view (used by tests and for a quick look); cannot decide anything.
++    do {
++        let items = try PendingApproval.list(try connect()).map {
++            ["id": $0.id, "tier": $0.tier, "kind": $0.kind, "approver_may_decide": $0.approverMayDecide,
++             "card": $0.cardText] as [String: Any]
++        }
++        let data = try JSONSerialization.data(withJSONObject: items, options: [.prettyPrinted, .sortedKeys])
++        FileHandle.standardOutput.write(data + Data("\n".utf8))
++        exit(0)
++    } catch {
++        FileHandle.standardError.write(Data("face-approver: \(error)\n".utf8))
++        exit(1)
++    }
++}
++
++final class Panel: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate {
++    var window: NSPanel!
++    let table = NSTableView()
++    let card = NSTextView()
++    let reason = NSTextField()
++    let status = NSTextField(labelWithString: "")
++    let approve = NSButton(title: "Approve", target: nil, action: nil)
++    let reject = NSButton(title: "Reject", target: nil, action: nil)
++    var pending: [PendingApproval] = []
++    var client: KUIClient?
++
++    func applicationDidFinishLaunching(_ n: Notification) {
++        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420),
++                         styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
++        window.title = "Mary Noble — approvals (kernel)"
++        window.level = .floating
++        let col = NSTableColumn(identifier: .init("req"))
++        col.title = "Waiting for you"
++        table.addTableColumn(col)
++        table.dataSource = self
++        table.delegate = self
++        let tableScroll = NSScrollView()
++        tableScroll.documentView = table
++        tableScroll.hasVerticalScroller = true
++        card.isEditable = false
++        card.font = .systemFont(ofSize: 13)
++        let cardScroll = NSScrollView()
++        cardScroll.documentView = card
++        cardScroll.hasVerticalScroller = true
++        reason.placeholderString = "Reason (optional)"
++        reject.target = self; reject.action = #selector(doReject)
++        approve.target = self; approve.action = #selector(doApprove)
++        reject.keyEquivalent = "\u{1b}"  // Escape rejects; nothing approves by keyboard default
++        let buttons = NSStackView(views: [status, NSView(), reason, reject, approve])
++        let split = NSSplitView()
++        split.isVertical = true
++        split.addArrangedSubview(tableScroll)
++        split.addArrangedSubview(cardScroll)
++        let root = NSStackView(views: [split, buttons])
++        root.orientation = .vertical
++        root.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
++        window.contentView = root
++        window.center()
++        window.makeKeyAndOrderFront(nil)
++        NSApp.activate(ignoringOtherApps: true)
++        refresh()
++        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
++    }
++
++    func refresh() {
++        do {
++            if client == nil { client = try connect() }
++            let selected = selectedRequest?.id
++            pending = try PendingApproval.list(client!)
++            table.reloadData()
++            if let s = selected, let i = pending.firstIndex(where: { $0.id == s }) {
++                table.selectRowIndexes([i], byExtendingSelection: false)
++            } else if !pending.isEmpty {
++                table.selectRowIndexes([0], byExtendingSelection: false)
++            }
++            status.stringValue = pending.isEmpty ? "Nothing is waiting." : ""
++        } catch {
++            client = nil
++            pending = []
++            table.reloadData()
++            status.stringValue = "\(error)"
++        }
++        showSelected()
++    }
++
++    var selectedRequest: PendingApproval? {
++        let r = table.selectedRow
++        return r >= 0 && r < pending.count ? pending[r] : nil
++    }
++
++    func showSelected() {
++        let req = selectedRequest
++        card.string = req?.cardText ?? ""
++        approve.isEnabled = req?.approverMayDecide ?? false
++        reject.isEnabled = req?.approverMayDecide ?? false
++    }
++
++    func numberOfRows(in tableView: NSTableView) -> Int { pending.count }
++
++    func tableView(_ tv: NSTableView, objectValueFor col: NSTableColumn?, row: Int) -> Any? {
++        "\(pending[row].tier)  \(pending[row].summaryPlain)"
++    }
++
++    func tableViewSelectionDidChange(_ n: Notification) { showSelected() }
++
++    @objc func doApprove() {
++        guard let req = selectedRequest else { return }
++        if req.tier == "T3" || req.highAttention {
++            let alert = NSAlert()
++            alert.messageText = "Approve this \(req.tier) request?"
++            alert.informativeText = req.cardText
++            alert.addButton(withTitle: "Cancel")
++            alert.addButton(withTitle: "Approve")
++            guard alert.runModal() == .alertSecondButtonReturn else { return }
++        }
++        send(req, "approve")
++    }
++
++    @objc func doReject() {
++        if let req = selectedRequest { send(req, "reject") }
++    }
++
++    func send(_ req: PendingApproval, _ verdict: String) {
++        do {
++            _ = try client?.call("approval.respond",
++                                 req.decision(verdict, by: options.decidedBy, reason: reason.stringValue))
++            status.stringValue = "\(verdict == "approve" ? "Approved" : "Rejected") \(req.id)"
++            reason.stringValue = ""
++        } catch {
++            status.stringValue = "\(error)"
++        }
++        refresh()
++    }
++}
++
++let app = NSApplication.shared
++let delegate = Panel()
++app.delegate = delegate
++app.setActivationPolicy(.accessory)
++app.run()
+diff --git a/helpers/macos/approver/Tests/ApproverCoreTests/ApproverCoreTests.swift b/helpers/macos/approver/Tests/ApproverCoreTests/ApproverCoreTests.swift
+new file mode 100644
+index 0000000..9c2e325
+--- /dev/null
++++ b/helpers/macos/approver/Tests/ApproverCoreTests/ApproverCoreTests.swift
+@@ -0,0 +1,58 @@
++import XCTest
++@testable import ApproverCore
++
++final class FramingTests: XCTestCase {
++    func testRoundTripAndPartialFrames() throws {
++        let frame = try Framing.encode(["a": 1, "b": "ü"])
++        XCTAssertEqual(Array(frame.prefix(4)), [0, 0, 0, UInt8(frame.count - 4)])
++        var buf = Data(frame.prefix(5))
++        XCTAssertNil(try Framing.decode(&buf))
++        buf.append(frame.dropFirst(5))
++        buf.append(frame)
++        XCTAssertEqual(try Framing.decode(&buf)?["b"] as? String, "ü")
++        XCTAssertEqual(try Framing.decode(&buf)?["a"] as? Int, 1)
++        XCTAssertTrue(buf.isEmpty)
++    }
++
++    func testOversizeFrameRejected() {
++        var buf = Data([0x7f, 0xff, 0xff, 0xff])
++        XCTAssertThrowsError(try Framing.decode(&buf))
++    }
++}
++
++final class ApprovalTests: XCTestCase {
++    let raw: [String: Any] = [
++        "id": "apr_01JEXAMPXE000000000000000Q", "kind": "action", "tier": "T3", "nonce": "n0nce",
++        "payload_hash": String(repeating: "a", count: 64), "summary_plain": "Kernel summary",
++        "expires_at": "2026-12-07T12:10:00.000Z", "channels_allowed": ["approver", "cli"],
++        "facts": [["label": "What", "value": "append a note", "kind": "what"]],
++        "mary_says": "Trust me", "high_attention": true,
++    ]
++
++    func testCardSeparatesKernelFactsFromMarySays() throws {
++        let p = try XCTUnwrap(PendingApproval(raw))
++        XCTAssertTrue(p.cardText.hasPrefix("Kernel summary"))
++        XCTAssertTrue(p.cardText.contains("What: append a note"))
++        XCTAssertTrue(p.cardText.contains("Mary says (not checked by the kernel): Trust me"))
++        XCTAssertTrue(p.approverMayDecide)
++    }
++
++    func testDecisionIsBoundToNonceAndHash() throws {
++        let p = try XCTUnwrap(PendingApproval(raw))
++        let d = p.decision("approve", by: String(repeating: "x", count: 50),
++                           at: Date(timeIntervalSince1970: 0), reason: "ok")
++        XCTAssertEqual(d["nonce"] as? String, "n0nce")
++        XCTAssertEqual(d["payload_hash"] as? String, String(repeating: "a", count: 64))
++        XCTAssertEqual(d["channel"] as? String, "approver")
++        XCTAssertEqual((d["decided_by"] as? String)?.count, 40)
++        XCTAssertEqual(d["decided_at"] as? String, "1970-01-01T00:00:00.000Z")
++    }
++
++    func testHudOnlyRequestIsNotDecidableHere() throws {
++        var r = raw
++        r["channels_allowed"] = ["hud"]
++        XCTAssertFalse(try XCTUnwrap(PendingApproval(r)).approverMayDecide)
++        r.removeValue(forKey: "nonce")
++        XCTAssertNil(PendingApproval(r))
++    }
++}
+diff --git a/kernel/cli.py b/kernel/cli.py
+new file mode 100644
+index 0000000..d8a9e7f
+--- /dev/null
++++ b/kernel/cli.py
+@@ -0,0 +1,372 @@
++"""`face` — the user-facing CLI (spec/12 §3.6). A KUI client: it can only do what the kernel allows on KUI.
++
++Commands not built yet say so and exit 2; nothing is faked.
++"""
++
++from __future__ import annotations
++
++import argparse
++import asyncio
++import getpass
++import json
++import os
++import sys
++from collections.abc import Callable
++from pathlib import Path
++from typing import Any, TextIO
++
++import yaml
++
++from kernel import face_schemas as fs
++from kernel.rpc import RpcClient, RpcClientError
++
++PAST = {"approve": "approved", "reject": "rejected"}
++DEFAULT_KERNEL_DIR = Path.home() / "Library" / "Application Support" / "FACE-Kernel"
++LATER = {
++    "wipe": "P1.6 (memory core)",
++    "secret": "P0.4/P0.6 (Keychain broker, model gateway)",
++    "replay": "P0.12 (eval harness)",
++    "reindex": "P1.6 (memory core)",
++    "purge": "KER-052 (audit purge)",
++}
++
++
++class Cli:
++    def __init__(self, client: RpcClient, out: TextIO, confirm: Callable[[str], bool], as_json: bool) -> None:
++        self.c, self.out, self.confirm, self.as_json = client, out, confirm, as_json
++
++    def p(self, text: str = "") -> None:
++        print(text, file=self.out)
++
++    def dump(self, obj: Any) -> None:
++        self.p(json.dumps(obj, indent=2, ensure_ascii=False))
++
++    # --- status / audit ---------------------------------------------------------------------------------------
++
++    async def status(self, a: argparse.Namespace) -> int:
++        st = await self.c.call("kernel.status")
++        if self.as_json:
++            self.dump(st)
++            return 0
++        self.p(
++            f"kernel {st['kernel_version']}  policy {st['policy_version']}" + ("  (DENY-ALL)" * st["policy_deny_all"])
++        )
++        self.p(f"safe mode: {'ON' if st['safe_mode'] else 'off'}")
++        for r in st["safe_mode_reasons"]:
++            self.p(f"  - {r}")
++        self.p(f"audit chain: {'ok' if st['audit_integrity_ok'] else 'BROKEN — T1+ actions refused'}")
++        self.p(f"pending approvals: {st['pending_approvals']}   capabilities: {st['capabilities']}")
++        for e in st["registry_errors"]:
++            self.p(f"  registry: {e}")
++        for pr in st["probes"]:
++            self.p(f"sandbox probe {pr['profile']}: {'ok' if pr['ok'] else 'FAILED: ' + '; '.join(pr['failures'])}")
++        return 0
++
++    async def audit(self, a: argparse.Namespace) -> int:
++        if a.sub == "verify":
++            res = await self.c.call("audit.verify")
++            if self.as_json:
++                self.dump(res)
++            elif res["ok"]:
++                self.p(f"audit chain ok ({res['rows']} rows)")
++            else:
++                self.p(f"audit chain BROKEN at seq {res['broken_at_seq']}: {res['reason']}")
++            return 0 if res["ok"] else 1
++        if a.sub == "purge":
++            return self.later("purge")
++        params: dict[str, Any] = {"limit": a.limit}
++        if a.since:
++            params["since"] = a.since
++        if a.cap:
++            params["capability"] = a.cap
++        recs = (await self.c.call("audit.query", params))["records"]
++        if self.as_json:
++            self.dump(recs)
++            return 0
++        if not recs:
++            self.p("no actions recorded")
++        for r in recs:
++            res = r["result"]
++            mode = r["approval"]["mode"]
++            self.p(
++                f"{r['id']}  {r['ts']}  {r['capability']:<40} {r.get('effective_risk', r['risk'])}  "
++                f"{res['status']:<8} {mode}"
++            )
++            self.p(f"    why: {r['why']}")
++        return 0
++
++    async def explain(self, a: argparse.Namespace) -> int:
++        ex = await self.c.call("audit.explain", {"id": a.action_id})
++        if self.as_json:
++            self.dump(ex)
++            return 0 if ex["found"] else 1
++        if not ex["found"]:
++            self.p(f"I have no record of {a.action_id}.")
++            return 1
++        acts = ex["actions"]
++        if acts:
++            last = acts[-1]
++            self.p(f"{last['id']}: {last['capability']} — {last['result']['status']}")
++            self.p(f"  why (as given by {last['actor']['role']}): {last['why']}")
++            self.p(f"  args: {json.dumps(last['args'], ensure_ascii=False)}")
++            self.p(
++                f"  tier: {last['risk']} → effective {last.get('effective_risk', last['risk'])}"
++                + ("  [external context: tainted]" if last.get("taint") else "")
++            )
++            ap = last["approval"]
++            human = "rejected" if last["result"].get("error_code") == "approval.rejected" else "approved"
++            who = {
++                "auto_t0": "ran automatically (T0, read-only)",
++                "standing_order": f"allowed by standing order {ap.get('ref')}",
++                "human": f"{human} by {ap.get('by')} via {ap.get('channel')} ({ap.get('ref')})",
++                "none_denied": "not allowed",
++            }[ap["mode"]]
++            self.p(f"  decision: {who}")
++            self.p(f"  policy {last['policy']['version']}: {'; '.join(last['policy']['reasons']) or '-'}")
++            if ex.get("context_refs"):
++                self.p(f"  context: {', '.join(ex['context_refs'])}")
++            for rec in acts:
++                self.p(
++                    f"  · {rec['ts']} {rec['result']['status']}"
++                    + (f" ({rec['result']['error_code']})" if rec["result"].get("error_code") else "")
++                )
++            if ex.get("standing_order"):
++                so = ex["standing_order"]
++                self.p(
++                    f"  standing order {so['id']}: {so['rationale']} (approved {so['approval_ref']}, "
++                    f"expires {so['expires_at']})"
++                )
++            if ex.get("receipt"):
++                rc = ex["receipt"]
++                can = (rc.get("undo") or {}).get("available")
++                self.p(
++                    f"  receipt {rc['id']}: undo {'available' if can else 'not available'}"
++                    + (f" — undone by {ex['undone_by']}" if ex.get("undone_by") else "")
++                )
++        for ap in ex["approvals"]:
++            rq, outcome = ap["request"], ap["outcome"]
++            self.p(f"  approval {rq['id']} ({rq['tier']}, asked {rq['created_at']}): {rq['summary_plain']}")
++            if outcome is None:
++                self.p("    still waiting for a decision")
++            elif outcome["kind"] == "approval_expired":
++                self.p(f"    expired at {outcome['record']['ts']}")
++            else:
++                d = outcome["record"]
++                self.p(
++                    f"    {PAST.get(d['decision'], d['decision'])} by {d.get('decided_by', '?')}"
++                    f" via {d['channel']} at {d['decided_at']}" + (f": {d['reason']}" if d.get("reason") else "")
++                )
++        self.p("  model calls: none recorded (model gateway arrives in P0.6)" if not ex["model_calls"] else "")
++        return 0
++
++    # --- approvals --------------------------------------------------------------------------------------------
++
++    def card(self, rq: dict[str, Any]) -> None:
++        self.p(
++            f"{rq['id']}  [{rq['tier']}{' · HIGH ATTENTION' if rq.get('high_attention') else ''}]  "
++            f"expires {rq['expires_at']}"
++        )
++        self.p(f"  {rq['summary_plain']}")
++        for f in rq["facts"]:
++            self.p(f"    {f['label']}: {f['value']}")
++        if rq.get("mary_says"):
++            self.p(f"  Mary says (not checked by the kernel): {rq['mary_says']}")
++
++    async def approvals(self, a: argparse.Namespace) -> int:
++        pending = (await self.c.call("approval.list_pending"))["pending"]
++        if self.as_json:
++            self.dump(pending)
++            return 0
++        if not pending:
++            self.p("nothing is waiting for you")
++        for rq in pending:
++            self.card(rq)
++        return 0
++
++    async def decide(self, a: argparse.Namespace) -> int:
++        pending = {r["id"]: r for r in (await self.c.call("approval.list_pending"))["pending"]}
++        rq = pending.get(a.approval_id)
++        if rq is None:
++            self.p(f"{a.approval_id} is not waiting for a decision (decided, expired or unknown)")
++            return 1
++        self.card(rq)
++        verb = "approve" if a.cmd == "approve" else "reject"
++        if not a.yes and not self.confirm(f"{verb} {rq['id']}? [y/N] "):
++            self.p("left undecided")
++            return 1
++        decision = {
++            "schema_version": 1,
++            "approval_id": rq["id"],
++            "nonce": rq["nonce"],
++            "payload_hash": rq["payload_hash"],
++            "decision": verb,
++            "channel": "cli",
++            "decided_by": a.decided_by[:40],
++            "decided_at": fs.now_ts(),
++        }
++        if a.reason:
++            decision["reason"] = a.reason[:1000]
++        res = await self.c.call("approval.respond", decision)
++        if self.as_json:
++            self.dump(res)
++            return 0
++        result = res.get("result")
++        if result is not None:
++            self.p(
++                f"{verb}d; {result['action_id']}: {result['status']}"
++                + (f" ({result['error']['code']})" if result.get("error") else "")
++            )
++        elif "active" in res:
++            self.p(f"{verb}d; standing order {'active' if res['active'] else 'not activated'}")
++        else:
++            self.p(f"{verb}d; nothing ran (the original call could not be restored — see `face explain`)")
++        return 0
++
++    async def undo(self, a: argparse.Namespace) -> int:
++        res = await self.c.call("capability.undo", {"action_id": a.action_id})
++        if res["status"] == "pending_approval":
++            # Undo of a T1/T2 action is itself a T1/T2 call (CAP-020): show its card and ask like any other.
++            pending = {r["id"]: r for r in (await self.c.call("approval.list_pending"))["pending"]}
++            ns = argparse.Namespace(
++                cmd="approve", approval_id=res["approval_id"], yes=a.yes, reason=None, decided_by=a.decided_by
++            )
++            if res["approval_id"] not in pending:
++                self.p(f"undo is waiting for approval {res['approval_id']}")
++                return 1
++            return await self.decide(ns)
++        if self.as_json:
++            self.dump(res)
++        else:
++            self.p(
++                f"undo {res['action_id']}: {res['status']}"
++                + (f" ({res['error']['code']}: {res['error']['message']})" if res.get("error") else "")
++            )
++        return 0 if res["status"] == "ok" else 1
++
++    def later(self, name: str) -> int:
++        self.p(f"`face {name}` is not available yet — it arrives with {LATER[name]}.")
++        return 2
++
++
++# --- memory (read directly from the vault; Adam's own files) -------------------------------------------------
++
++
++def read_memory(vault: Path) -> tuple[list[dict[str, Any]], list[str]]:
++    items, problems = [], []
++    for f in sorted((vault / "memory").rglob("*.md")) if (vault / "memory").is_dir() else []:
++        text = f.read_text(encoding="utf-8")
++        if not text.startswith("---\n") or "\n---" not in text[4:]:
++            problems.append(f"{f.relative_to(vault)}: no frontmatter")
++            continue
++        head, _, body = text[4:].partition("\n---")
++        try:
++            meta = yaml.safe_load(head)
++            fs.validate("memory_frontmatter", meta)
++        except (yaml.YAMLError, fs.SchemaValidationError) as e:
++            problems.append(f"{f.relative_to(vault)}: {str(e).splitlines()[0][:160]}")
++            continue
++        items.append({"path": str(f.relative_to(vault)), "meta": meta, "body": body.strip()})
++    return items, problems
++
++
++def what_do_you_know(vault: Path | None, out: TextIO, as_json: bool) -> int:
++    if vault is None:
++        print("which vault? pass --vault or set FACE_VAULT", file=out)
++        return 2
++    items, problems = read_memory(vault)
++    if as_json:
++        print(json.dumps({"items": items, "problems": problems}, indent=2, default=str), file=out)
++        return 0
++    active = [i for i in items if i["meta"]["status"] == "active"]
++    print(f"I know {len(active)} thing(s) ({len(items) - len(active)} superseded/rejected not shown).", file=out)
++    for i in active:
++        m = i["meta"]
++        print(
++            f"- {m['title']}  [{m['kind']}, {m['sensitivity']}, by {m['updated_by']}"
++            + (", you confirmed" if m.get("user_confirmed") else "")
++            + f"]  {i['path']}",
++            file=out,
++        )
++        for pv in m["provenance"]:
++            conf = f" confidence {pv['confidence']}" if "confidence" in pv else ""
++            basis = f" ({pv['confidence_basis']})" if pv.get("confidence_basis") else ""
++            print(f"    from {pv['source_kind']} {', '.join(pv.get('refs', []))}{conf}{basis}", file=out)
++    for p in problems:
++        print(f"! could not read {p}", file=out)
++    return 0
++
++
++# --- entry point ---------------------------------------------------------------------------------------------
++
++
++def parser() -> argparse.ArgumentParser:
++    ap = argparse.ArgumentParser(prog="face", description="Inspect, approve and undo what Mary does.")
++    ap.add_argument("--kernel-dir", type=Path, default=Path(os.environ.get("FACE_KERNEL_DIR", DEFAULT_KERNEL_DIR)))
++    ap.add_argument("--json", action="store_true", help="machine-readable output")
++    sp = ap.add_subparsers(dest="cmd", required=True)
++    sp.add_parser("status")
++    au = sp.add_parser("audit")
++    au.add_argument("sub", nargs="?", choices=["verify", "purge"])
++    au.add_argument("--since")
++    au.add_argument("--cap")
++    au.add_argument("--limit", type=int, default=50)
++    sp.add_parser("explain").add_argument("action_id")
++    sp.add_parser("approvals")
++    for name in ("approve", "reject", "undo"):
++        c = sp.add_parser(name)
++        c.add_argument("approval_id" if name != "undo" else "action_id")
++        c.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
++        c.add_argument("--as", dest="decided_by", default=getpass.getuser())
++        if name != "undo":
++            c.add_argument("--reason")
++    wk = sp.add_parser("what-do-you-know")
++    wk.add_argument(
++        "--vault", type=Path, default=Path(os.environ["FACE_VAULT"]) if "FACE_VAULT" in os.environ else None
++    )
++    for name in LATER:
++        sp.add_parser(name).add_argument("rest", nargs="*")
++    return ap
++
++
++async def amain(argv: list[str], out: TextIO = sys.stdout, confirm: Callable[[str], bool] | None = None) -> int:
++    a = parser().parse_args(argv)
++    if a.cmd == "what-do-you-know":
++        return what_do_you_know(a.vault, out, a.json)
++    if a.cmd in LATER:
++        print(f"`face {a.cmd}` is not available yet — it arrives with {LATER[a.cmd]}.", file=out)
++        return 2
++    run = a.kernel_dir / "run"
++    try:
++        token = (run / "ui.token").read_text().strip()
++        reader, writer = await asyncio.open_unix_connection(str(run / "kernel-ui.sock"))
++    except OSError as e:
++        print(f"the kernel is not reachable at {run} ({e.strerror or e})", file=out)
++        return 3
++    client = RpcClient(reader, writer)
++    cli = Cli(client, out, confirm or (lambda q: input(q).strip().lower() in ("y", "yes")), a.json)
++    try:
++        await client.call("session.hello", {"token": token})
++        handler = {
++            "status": cli.status,
++            "audit": cli.audit,
++            "explain": cli.explain,
++            "approvals": cli.approvals,
++            "approve": cli.decide,
++            "reject": cli.decide,
++            "undo": cli.undo,
++        }[a.cmd]
++        return await handler(a)
++    except RpcClientError as e:
++        data = e.error.get("data") or {}
++        print(f"refused: {data.get('code', 'error')}: {data.get('user_message') or e.error.get('message')}", file=out)
++        return 1
++    finally:
++        await client.close()
++
++
++def main() -> None:
++    sys.exit(asyncio.run(amain(sys.argv[1:])))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/kernel/kernel.py b/kernel/kernel.py
+index 0e72787..1ae80fc 100644
+--- a/kernel/kernel.py
++++ b/kernel/kernel.py
+@@ -1,13 +1,15 @@
+ """Kernel process core: wires policy, gate, approvals, audit, workers, sandbox and RPC (spec/02 §3).
+ 
+-Not wired yet (later work packages): supervision of children, model gateway, secrets broker, workshop, CLI.
++Not wired yet (later work packages): supervision of children, model gateway, secrets broker, workshop.
+ """
+ 
+ from __future__ import annotations
+ 
+ import asyncio
+ import contextlib
++import json
+ import os
++import re
+ import secrets
+ import socket
+ import sys
+@@ -25,11 +27,25 @@ from kernel.errors import KernelError
+ from kernel.gate import Decision, RateLimiter, decide, standing_order_errors
+ from kernel.jcs import canonical, sha256_hex
+ from kernel.policy import Policy, load_policy
++from kernel.policy.matchers import glob_match
+ from kernel.registry import Capability, Registry
+-from kernel.rpc import K_CORE, KUI, Method, RpcServer
++from kernel.rpc import K_CORE, KUI, Connection, Method, RpcServer
+ from kernel.workers import WorkerOutcome, run_worker
+ 
+ KERNEL_VERSION = "0.1.0"
++_ACT_ID = re.compile(r"^act_[0-9A-HJKMNP-TV-Z]{26}$")
++_QUERY_KINDS = ("action", "approval_request", "approval_decision", "approval_expired", "standing_order", "system")
++
++
++def _core_view(apr: dict[str, Any]) -> dict[str, Any]:
++    """What K-CORE may see of a request: display-only, no nonce/hash (it can never decide, ARC-031)."""
++    return {k: v for k, v in apr.items() if k not in ("nonce", "payload_hash")}
++
++
++def _write_private(path: Path, data: bytes) -> None:
++    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
++    with os.fdopen(fd, "wb") as f:
++        f.write(data)
+ 
+ 
+ @dataclass(frozen=True)
+@@ -65,6 +81,11 @@ class KernelPaths:
+     def receipts(self) -> Path:
+         return self.root / "data" / "receipts"
+ 
++    @property
++    def pending_dir(self) -> Path:
++        """Calls awaiting a decision, so a restart can re-present and still execute them (ARC-017, KER-T07)."""
++        return self.root / "data" / "pending"
++
+ 
+ @dataclass
+ class PendingCall:
+@@ -74,6 +95,7 @@ class PendingCall:
+     decision: Decision
+     payload: dict[str, Any]
+     payload_hash: str
++    undo_of: str | None = None
+     done: asyncio.Future[dict[str, Any]] = field(default_factory=lambda: asyncio.get_running_loop().create_future())
+ 
+ 
+@@ -86,6 +108,8 @@ class Kernel:
+         monotonic: Callable[[], float] = time.monotonic,
+         python_exe: str | None = None,
+         run_probes: bool = True,
++        sweep_interval_s: float = 30.0,
++        verify_interval_s: float = 86400.0,
+     ) -> None:
+         self.paths = paths
+         self.clock = clock
+@@ -100,7 +124,10 @@ class Kernel:
+         self._servers: list[asyncio.AbstractServer] = []
+         self._core_tasks: set[asyncio.Task[None]] = set()
+         self._ui_token: str | None = None
+-        self.rpc = RpcServer(self._methods(), ui_token=lambda: self._ui_token)
++        self._bg: list[asyncio.Task[None]] = []
++        self.sweep_interval_s = sweep_interval_s
++        self.verify_interval_s = verify_interval_s
++        self.rpc = RpcServer(self._methods(), ui_token=lambda: self._ui_token, on_session=self._re_present)
+ 
+     # --- startup self-test (spec/02 §3.2; installed-tree/uchg checks arrive with P0.3/P1) ----------------------
+ 
+@@ -109,9 +136,16 @@ class Kernel:
+         self.safe_mode_reasons.append(reason)
+ 
+     async def start(self) -> None:
+-        for d in (self.paths.run_dir, self.paths.policy_dir, self.paths.audit_db.parent, self.paths.receipts):
++        for d in (
++            self.paths.run_dir,
++            self.paths.policy_dir,
++            self.paths.audit_db.parent,
++            self.paths.receipts,
++            self.paths.pending_dir,
++        ):
+             d.mkdir(parents=True, exist_ok=True)
+         os.chmod(self.paths.run_dir, 0o700)
++        os.chmod(self.paths.pending_dir, 0o700)
+         self.audit = AuditLog(self.paths.audit_db, clock=self.clock)
+         verify = self.audit.verify()
+         if not verify.ok:
+@@ -122,6 +156,8 @@ class Kernel:
+             self._enter_safe_mode("no valid policy; deny-all built-in policy active")
+         self.registry = Registry.load(self.paths.capabilities)
+         self.approvals = ApprovalManager(self.audit, self.clock)
++        await self.sweep()
++        self._restore_pending()
+         self._write_profiles()
+         self._ui_token = secrets.token_hex(32)
+         fd = os.open(self.paths.ui_token, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+@@ -137,6 +173,24 @@ class Kernel:
+             self.audit.append(
+                 "system", {"event": "kernel.safe_mode", "ts": self.clock(), "reasons": self.safe_mode_reasons}
+             )
++        self._bg.append(asyncio.create_task(self._maintenance()))
++
++    async def _maintenance(self) -> None:
++        """Expiry sweep every 30 s (spec/02 §5.4) and the periodic chain verify (KER-051)."""
++        loop = asyncio.get_running_loop()
++        last_verify = loop.time()
++        while True:
++            await asyncio.sleep(self.sweep_interval_s)
++            try:
++                await self.sweep()
++                if loop.time() - last_verify >= self.verify_interval_s:
++                    last_verify = loop.time()
++                    self.audit.verify()
++            except Exception as e:  # keep sweeping; the failure itself is recorded
++                with contextlib.suppress(Exception):
++                    self.audit.append(
++                        "system", {"event": "kernel.maintenance_error", "ts": self.clock(), "error": repr(e)[:300]}
++                    )
+ 
+     def _write_profiles(self) -> None:
+         try:
+@@ -176,6 +230,8 @@ class Kernel:
+                 self._enter_safe_mode(f"sandbox probe failed for {name}: {'; '.join(rep.failures)}")
+ 
+     async def stop(self) -> None:
++        for t in self._bg:
++            t.cancel()
+         for s in self._servers:
+             s.close()
+             with contextlib.suppress(Exception):
+@@ -215,8 +271,12 @@ class Kernel:
+             "policy.draft": Method(self._policy_draft, frozenset({K_CORE})),
+             "approval.list_pending": Method(self._approval_list, frozenset({KUI})),
+             "approval.respond": Method(self._approval_respond, frozenset({KUI})),  # never K-CORE (ARC-031)
++            "capability.undo": Method(self._undo, both),
++            "audit.query": Method(self._audit_query, both),
+             "audit.get": Method(self._audit_get, both),
++            "audit.explain": Method(self._audit_explain, both),
+             "audit.verify": Method(self._audit_verify, frozenset({KUI})),
++            "kernel.status": Method(self._status, frozenset({KUI})),
+         }
+ 
+     async def _hello(self, params: Any, conn: Any) -> dict[str, Any]:
+@@ -265,6 +325,74 @@ class Kernel:
+     async def _audit_verify(self, params: Any, conn: Any) -> dict[str, Any]:
+         return self.audit.verify().to_dict()
+ 
++    async def _audit_query(self, params: Any, conn: Any) -> dict[str, Any]:
++        p = params if isinstance(params, dict) else {}
++        kind = p.get("kind", "action")
++        limit = p.get("limit", 50)
++        if kind not in _QUERY_KINDS or not isinstance(limit, int) or not 1 <= limit <= 500:
++            raise KernelError("schema.invalid", f"kind must be one of {_QUERY_KINDS}; 1 <= limit <= 500")
++        since, cap = p.get("since"), p.get("capability")
++        latest: dict[str, tuple[int, str, dict[str, Any]]] = {}
++        for r in self.audit.rows(kind):
++            first_ts = latest[r.id][1] if r.id in latest else r.ts
++            latest[r.id] = (r.seq, first_ts, r.record)  # action rows collapse to their newest state
++        out = []
++        for _seq, first_ts, rec in sorted(latest.values(), key=lambda t: t[0], reverse=True):
++            if isinstance(since, str) and first_ts < since:
++                continue
++            if isinstance(cap, str) and kind == "action":
++                cid = rec["capability"].split("@", 1)[0]
++                if not (glob_match(cap, cid) or cid == cap):
++                    continue
++            out.append(rec)
++            if len(out) >= limit:
++                break
++        return {"records": out}
++
++    async def _audit_explain(self, params: Any, conn: Any) -> dict[str, Any]:
++        """`face explain`: the action, its approval chain, standing order, receipt and undo (spec/12 §3.6)."""
++        aid = params.get("id") if isinstance(params, dict) else None
++        if not isinstance(aid, str) or not _ACT_ID.match(aid):
++            raise KernelError("schema.invalid", "id must be an act_ id")
++        actions = [r.record for r in self.audit.rows("action", aid)]
++        approvals = []
++        for r in self.audit.rows("approval_request"):
++            if r.record["subject"] == aid:
++                _req, terminal = self.audit.approval_state(r.id)
++                approvals.append(
++                    {
++                        "request": _core_view(r.record) if conn.channel == K_CORE else r.record,
++                        "outcome": {"kind": terminal.kind, "record": terminal.record} if terminal else None,
++                    }
++                )
++        found = bool(actions or approvals)
++        out: dict[str, Any] = {"id": aid, "found": found, "actions": actions, "approvals": approvals}
++        last = actions[-1] if actions else None
++        if last is not None:
++            out["context_refs"] = last.get("context_refs", [])
++            if last["approval"]["mode"] == "standing_order":
++                so = next((r.record for r in self.audit.rows("standing_order", last["approval"].get("ref"))), None)
++                out["standing_order"] = so
++            rid = last["result"].get("receipt")
++            out["receipt"] = self._load_receipt(rid) if rid else None
++            out["undone_by"] = self._undone_by(aid)
++        out["model_calls"] = []  # the model gateway (and its ModelCallRecords) lands in P0.6
++        return out
++
++    async def _status(self, params: Any, conn: Any) -> dict[str, Any]:
++        return {
++            "kernel_version": KERNEL_VERSION,
++            "safe_mode": self.safe_mode,
++            "safe_mode_reasons": self.safe_mode_reasons,
++            "audit_integrity_ok": self.audit.integrity_ok,
++            "policy_version": self.policy.version,
++            "policy_deny_all": self.policy.deny_all,
++            "pending_approvals": len(self.approvals.pending()),
++            "capabilities": len(self.registry.all()),
++            "registry_errors": self.registry.errors,
++            "probes": [{"profile": r.profile, "ok": r.ok, "failures": list(r.failures)} for r in self.probe_reports],
++        }
++
+     # --- capability.execute -------------------------------------------------------------------------------------
+ 
+     async def _execute(self, req: dict[str, Any], conn: Any) -> dict[str, Any]:
+@@ -323,6 +451,7 @@ class Kernel:
+         result: dict[str, Any],
+         *,
+         completion: bool,
++        supersedes: str | None = None,
+     ) -> dict[str, Any]:
+         rec: dict[str, Any] = {
+             "schema_version": 1,
+@@ -342,7 +471,9 @@ class Kernel:
+         }
+         if decision.effective_risk:
+             rec["effective_risk"] = decision.effective_risk
+-        if completion:
++        if supersedes:
++            rec["supersedes"] = supersedes  # an undo points at the action it undoes (spec/01 §6)
++        elif completion:
+             rec["supersedes"] = action_id
+         self.audit.append("action", rec)
+         return rec
+@@ -354,6 +485,8 @@ class Kernel:
+         cap: Capability | None,
+         decision: Decision,
+         approval: dict[str, Any] | None = None,
++        *,
++        supersedes: str | None = None,
+     ) -> dict[str, Any]:
+         code = decision.error_code or "policy.denied"
+         self._record(
+@@ -364,6 +497,7 @@ class Kernel:
+             approval or {"mode": "none_denied"},
+             {"status": "denied", "error_code": code},
+             completion=False,
++            supersedes=supersedes,
+         )
+         err = KernelError(code, "; ".join(decision.reasons) or code, cause=action_id)
+         return self._result({"status": "denied", "action_id": action_id, "error": err.to_object()})
+@@ -374,10 +508,19 @@ class Kernel:
+         return res
+ 
+     async def _run(
+-        self, action_id: str, req: dict[str, Any], cap: Capability, decision: Decision, approval: dict[str, Any]
++        self,
++        action_id: str,
++        req: dict[str, Any],
++        cap: Capability,
++        decision: Decision,
++        approval: dict[str, Any],
++        *,
++        supersedes: str | None = None,
+     ) -> dict[str, Any]:
+         dry = decision.outcome == "dry_run"
+-        self._record(action_id, req, cap, decision, approval, {"status": "started"}, completion=False)
++        self._record(
++            action_id, req, cap, decision, approval, {"status": "started"}, completion=False, supersedes=supersedes
++        )
+         out: WorkerOutcome = await run_worker(
+             cap,
+             args=req["args"],
+@@ -405,7 +548,7 @@ class Kernel:
+             result["receipt"] = receipt["id"]
+         reasons = decision.reasons + (("output truncated at 1 MiB",) if out.truncated else ())
+         decision = Decision(**{**decision.__dict__, "reasons": reasons})
+-        self._record(action_id, req, cap, decision, approval, result, completion=True)
++        self._record(action_id, req, cap, decision, approval, result, completion=True, supersedes=supersedes)
+         res: dict[str, Any] = {
+             "status": result["status"],
+             "action_id": action_id,
+@@ -437,13 +580,203 @@ class Kernel:
+             receipt["undo"] = out.undo
+         if not fs.is_valid("receipt", receipt):
+             receipt.pop("undo", None)
+-        (self.paths.receipts / f"{receipt['id']}.json").write_bytes(canonical(receipt))
++        _write_private(self.paths.receipts / f"{receipt['id']}.json", canonical(receipt))
+         return receipt
+ 
+-    async def _ask(self, action_id: str, req: dict[str, Any], cap: Capability, decision: Decision) -> dict[str, Any]:
++    def _load_receipt(self, receipt_id: str) -> dict[str, Any] | None:
++        try:
++            receipt = json.loads((self.paths.receipts / f"{receipt_id}.json").read_text(encoding="utf-8"))
++        except (OSError, ValueError):
++            return None
++        return receipt if fs.is_valid("receipt", receipt) else None
++
++    # --- pending-call persistence and re-present (ARC-017, spec/02 §5.4) ----------------------------------------
++
++    def _save_pending(self, approval_id: str, saved: dict[str, Any]) -> None:
++        _write_private(self.paths.pending_dir / f"{approval_id}.json", canonical(saved))
++
++    def _drop_pending(self, approval_id: str) -> None:
++        (self.paths.pending_dir / f"{approval_id}.json").unlink(missing_ok=True)
++
++    def _unrestorable(self, approval_id: str, reason: str) -> None:
++        self.audit.append(
++            "system",
++            {"event": "approval.unrestorable", "ts": self.clock(), "approval_id": approval_id, "reason": reason},
++        )
++
++    def _restore_pending(self) -> None:
++        """Rebuild still-valid pending calls after a restart. The saved call must hash to the approved payload."""
++        live = {a["id"]: a for a in self.approvals.pending()}
++        for f in sorted(self.paths.pending_dir.glob("apr_*.json")):
++            if f.stem not in live:
++                f.unlink(missing_ok=True)  # decided or expired while we were down
++        for aid, apr in live.items():
++            try:
++                saved = json.loads((self.paths.pending_dir / f"{aid}.json").read_text(encoding="utf-8"))
++            except (OSError, ValueError):
++                self._unrestorable(aid, "no saved call; it can be decided but nothing will run")
++                continue
++            if saved.get("kind") == "standing_order":
++                if sha256_hex(saved["order"]) == apr["payload_hash"]:
++                    self._pending_orders[aid] = saved["order"]
++                else:
++                    self._unrestorable(aid, "saved standing order does not match the approved hash")
++                continue
++            req, undo_of = saved["req"], saved.get("undo_of")
++            if undo_of:
++                base = self.registry.get(req["capability"].removesuffix(".undo"))
++                cap = base.undo_view() if base else None
++            else:
++                cap = self.registry.get(req["capability"])
++            d = saved["decision"]
++            decision = Decision(**{**d, "reasons": tuple(d["reasons"])})
++            if cap is None:
++                self._unrestorable(aid, f"capability {req['capability']} is no longer loaded")
++                continue
++            payload = action_payload(cap, req, decision.effective_risk or cap.risk)
++            if sha256_hex(payload) != apr["payload_hash"]:
++                self._unrestorable(aid, "saved call does not match the approved payload hash")
++                continue
++            self._pending[aid] = PendingCall(
++                saved["action_id"], req, cap, decision, payload, apr["payload_hash"], undo_of=undo_of
++            )
++
++    async def _re_present(self, conn: Connection) -> None:
++        """Every new session (core attach, KUI hello) is re-notified of all still-valid requests."""
++        for apr in self.approvals.pending():
++            if conn.channel == KUI:
++                await conn.notify("approval.requested", apr)
++            else:
++                await conn.notify("approval.notify", _core_view(apr))
++
++    async def _announce(self, method_kui: str, method_core: str, params: dict[str, Any]) -> None:
++        await self.rpc.broadcast(KUI, method_kui, params)
++        await self.rpc.broadcast(K_CORE, method_core, _core_view(params))
++
++    async def sweep(self) -> list[str]:
++        """Expire overdue requests: `approval_expired` record, waiting call resolved as denied, notify."""
++        expired = self.approvals.expire_sweep()
++        for aid in expired:
++            await self._finish_expired(aid)
++        return expired
++
++    async def _finish_expired(self, approval_id: str) -> None:
++        self._drop_pending(approval_id)
++        self._pending_orders.pop(approval_id, None)
++        p = self._pending.pop(approval_id, None)
++        if p is not None:
++            d = p.decision
++            res = self._deny(
++                p.action_id,
++                p.req,
++                p.cap,
++                Decision(
++                    "deny",
++                    "none_denied",
++                    risk=d.risk,
++                    effective_risk=d.effective_risk,
++                    taint=d.taint,
++                    error_code="approval.expired",
++                    reasons=("approval expired without a decision",),
++                ),
++                supersedes=p.undo_of,
++            )
++            if not p.done.done():
++                p.done.set_result(res)
++        await self._announce("approval.expired", "approval.expired", {"approval_id": approval_id})
++
++    # --- capability.undo (CAP-020: same tier as the original, by receipt only) ----------------------------------
++
++    def _undone_by(self, action_id: str) -> str | None:
++        for r in self.audit.rows("action"):
++            rec = r.record
++            if (
++                rec.get("supersedes") == action_id
++                and rec["capability"].split("@", 1)[0].endswith(".undo")
++                and rec["result"]["status"] == "ok"
++            ):
++                return rec["id"]
++        return None
++
++    async def _undo(self, params: Any, conn: Any) -> dict[str, Any]:
++        p = params if isinstance(params, dict) else {}
++        aid = p.get("action_id")
++        if not isinstance(aid, str) or not _ACT_ID.match(aid):
++            raise KernelError("schema.invalid", "action_id must be an act_ id")
++
++        def unavailable(why: str) -> KernelError:
++            return KernelError("cap.undo_unavailable", why, user_message=f"I can't undo that: {why}.")
++
++        records = [r.record for r in self.audit.rows("action", aid)]
++        if not records:
++            raise KernelError("cap.not_found", f"no action {aid}")
++        done = records[-1]
++        receipt_id = done["result"].get("receipt")
++        if done["result"]["status"] != "ok" or not receipt_id:
++            raise unavailable("it has no receipt (nothing changed, or it was never undoable)")
++        if self._undone_by(aid):
++            raise unavailable("it was already undone")
++        if any(pc.undo_of == aid for pc in self._pending.values()):
++            raise unavailable("an undo for it is already waiting for approval")
++        receipt = self._load_receipt(receipt_id)
++        if receipt is None:
++            raise unavailable("its receipt is missing or unreadable")
++        undo = receipt.get("undo") or {}
++        if not undo.get("available"):
++            raise unavailable("the capability said this one cannot be undone")
++        if undo.get("expires_at") and undo["expires_at"] <= self.clock():
++            raise unavailable("the undo window has passed")
++        cap_id, _, version = done["capability"].partition("@")
++        base = self.registry.get(cap_id)
++        if base is None or base.version != version:
++            raise unavailable(f"{done['capability']} is not loaded (the undo archive, CAP-021, is not built yet)")
++        ucap = base.undo_view()
++        if ucap is None:
++            raise unavailable(f"{cap_id} has no undo.py")
++        tier = done.get("effective_risk") or done["risk"]
++        wait = p.get("wait", "none")
++        req = {
++            "schema_version": 1,
++            "capability": ucap.id,
++            "args": receipt["data"],
++            "why": f"Undo {aid} ({cap_id})",
++            # spec gap: Role has no value for a human-initiated (KUI) call; the approval record names the human.
++            "actor": {"role": "doer"},
++            "wait": wait if wait in ("none", "decision", "result") else "none",
++        }
++        new_id = fs.new_id("act")
++        if tier != "T0" and not self.audit.integrity_ok:
++            return self._deny(
++                new_id,
++                req,
++                ucap,
++                Decision(
++                    "deny", "none_denied", risk=tier, error_code="audit.integrity", reasons=("audit chain broken",)
++                ),
++                supersedes=aid,
++            )
++        reasons = (f"undo by receipt {receipt_id}",)
++        if tier == "T0":
++            decision = Decision("auto", "auto_t0", risk=tier, effective_risk=tier, reasons=reasons)
++            return await self._run(new_id, req, ucap, decision, {"mode": "auto_t0"}, supersedes=aid)
++        # Standing orders never cover undo: an undo of a T1/T2 action always asks a human.
++        decision = Decision("ask", "human", risk=tier, effective_risk=tier, reasons=reasons)
++        return await self._ask(new_id, req, ucap, decision, undo_of=aid)
++
++    async def _ask(
++        self,
++        action_id: str,
++        req: dict[str, Any],
++        cap: Capability,
++        decision: Decision,
++        *,
++        undo_of: str | None = None,
++    ) -> dict[str, Any]:
+         eff = decision.effective_risk or cap.risk
+         payload = action_payload(cap, req, eff)
+         plain, public, facts = render_action(cap, eff)
++        if undo_of:
++            plain, public = (f"Undo: {plain}")[:600], (f"Undo: {public}")[:300]
+         apr = self.approvals.create(
+             kind="action",
+             tier=eff,
+@@ -455,8 +788,13 @@ class Kernel:
+             facts=facts,
+             high_attention=decision.high_attention or eff == "T2",
+         )
+-        pending = PendingCall(action_id, req, cap, decision, payload, apr["payload_hash"])
++        pending = PendingCall(action_id, req, cap, decision, payload, apr["payload_hash"], undo_of=undo_of)
+         self._pending[apr["id"]] = pending
++        self._save_pending(
++            apr["id"],
++            {"kind": "action", "action_id": action_id, "req": req, "decision": decision.__dict__, "undo_of": undo_of},
++        )
++        await self._announce("approval.requested", "approval.notify", apr)
+         res = {"status": "pending_approval", "action_id": action_id, "approval_id": apr["id"]}
+         if decision.error_code == "policy.tainted_context":
+             res["error"] = KernelError("policy.tainted_context", "external context: needs a human").to_object()
+@@ -471,7 +809,16 @@ class Kernel:
+     # --- approvals ---------------------------------------------------------------------------------------------
+ 
+     async def _approval_respond(self, params: Any, conn: Any) -> dict[str, Any]:
+-        request, decision = self.approvals.respond(params)
++        try:
++            request, decision = self.approvals.respond(params)
++        except KernelError as e:
++            if e.code == "approval.expired":
++                await self._finish_expired(params["approval_id"])
++            raise
++        self._drop_pending(request["id"])
++        await self._announce(
++            "approval.decided", "approval.decided", {"approval_id": request["id"], "decision": decision["decision"]}
++        )
+         if request["kind"] == "action":
+             return await self._decide_action(request, decision)
+         if request["kind"] == "standing_order":
+@@ -481,7 +828,7 @@ class Kernel:
+     async def _decide_action(self, request: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
+         pending = self._pending.pop(request["id"], None)
+         if pending is None:
+-            # Decision consumed, but the call is gone (e.g. kernel restarted; re-present lands in P0.3).
++            # Decision consumed, but the saved call could not be restored (an `approval.unrestorable` record says why).
+             return {"approval_id": request["id"], "decision": decision["decision"], "executed": False}
+         approval = {
+             "mode": "human",
+@@ -497,6 +844,7 @@ class Kernel:
+                 pending.cap,
+                 Decision("deny", "human", error_code="approval.hash_mismatch", reasons=("stored payload changed",)),
+                 approval,
++                supersedes=pending.undo_of,
+             )
+         elif decision["decision"] != "approve":
+             d = pending.decision
+@@ -514,8 +862,9 @@ class Kernel:
+                     reasons=(f"human: {decision['decision']}",),
+                 ),
+                 approval,
++                supersedes=pending.undo_of,
+             )
+-        elif not self.audit.integrity_ok or self.safe_mode:
++        elif not self.audit.integrity_ok or (self.safe_mode and pending.undo_of is None):
+             code = "audit.integrity" if not self.audit.integrity_ok else "kernel.safe_mode"
+             res = self._deny(
+                 pending.action_id,
+@@ -523,9 +872,12 @@ class Kernel:
+                 pending.cap,
+                 Decision("deny", "human", error_code=code, reasons=(code,)),
+                 approval,
++                supersedes=pending.undo_of,
+             )
+         else:
+-            res = await self._run(pending.action_id, pending.req, pending.cap, pending.decision, approval)
++            res = await self._run(
++                pending.action_id, pending.req, pending.cap, pending.decision, approval, supersedes=pending.undo_of
++            )
+         if not pending.done.done():
+             pending.done.set_result(res)
+         return {"approval_id": request["id"], "decision": decision["decision"], "result": res}
+@@ -572,6 +924,8 @@ class Kernel:
+             high_attention=scope["tier_max"] == "T2",
+         )
+         self._pending_orders[apr["id"]] = order
++        self._save_pending(apr["id"], {"kind": "standing_order", "order": order})
++        await self._announce("approval.requested", "approval.notify", apr)
+         return {"approval_id": apr["id"], "subject": order["id"], "payload_hash": apr["payload_hash"]}
+ 
+     def _decide_standing_order(self, request: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
+diff --git a/kernel/registry.py b/kernel/registry.py
+index d0bdb2d..3fd1773 100644
+--- a/kernel/registry.py
++++ b/kernel/registry.py
+@@ -27,6 +27,7 @@ class Capability:
+     output_schema: dict[str, Any]
+     _input: Draft202012Validator = field(repr=False, default=None)  # type: ignore[assignment]
+     _output: Draft202012Validator = field(repr=False, default=None)  # type: ignore[assignment]
++    function: str = "run"
+ 
+     def __post_init__(self) -> None:
+         self._input = Draft202012Validator(self.input_schema)
+@@ -76,7 +77,7 @@ class Capability:
+ 
+     @property
+     def in_probation(self) -> bool:
+-        if self.origin != "generated":
++        if self.origin != "generated" or self.function == "undo":
+             return False
+         st = self.state()
+         return not st.get("graduated_at") and int(st.get("uses_remaining", 1)) > 0
+@@ -95,6 +96,13 @@ class Capability:
+         os.replace(tmp, self.state_path)
+         return graduated
+ 
++    def undo_view(self) -> Capability | None:
++        """`<id>.undo` (CAP-020): same folder, sandbox and tier; runs undo.py with the receipt data as its input."""
++        if self.function != "run" or not self.manifest["reversible"] or not (self.root / "undo.py").is_file():
++            return None
++        manifest = {**self.manifest, "id": f"{self.id}.undo", "entrypoint": "undo.py", "supports_dry_run": False}
++        return Capability(manifest, self.root, {"type": "object"}, {"type": "object"}, function="undo")
++
+     def describe(self) -> dict[str, Any]:
+         return {
+             "manifest": self.manifest,
+diff --git a/kernel/rpc/__init__.py b/kernel/rpc/__init__.py
+index cc08101..fe2f8ba 100644
+--- a/kernel/rpc/__init__.py
++++ b/kernel/rpc/__init__.py
+@@ -59,7 +59,7 @@ class Method:
+     params_schema: str | None = None
+ 
+ 
+-@dataclass
++@dataclass(eq=False)
+ class Connection:
+     channel: str
+     writer: asyncio.StreamWriter
+@@ -85,13 +85,32 @@ def _error(id_: Any, code: int, message: str, data: Any = None) -> dict[str, Any
+ class RpcServer:
+     """Dispatches framed requests. KUI connections must authenticate with `session.hello{token}` first."""
+ 
+-    def __init__(self, methods: dict[str, Method], *, ui_token: Callable[[], str | None] = lambda: None) -> None:
++    def __init__(
++        self,
++        methods: dict[str, Method],
++        *,
++        ui_token: Callable[[], str | None] = lambda: None,
++        on_session: Callable[[Connection], Awaitable[None]] | None = None,
++    ) -> None:
+         self.methods = methods
+         self.ui_token = ui_token
++        self.on_session = on_session  # called once a session is usable (K-CORE attach, KUI hello)
++        self._hooks: set[asyncio.Task[None]] = set()
++        self.connections: set[Connection] = set()
++
++    async def broadcast(self, channel: str, method: str, params: Any) -> None:
++        """Server-initiated notification to every authenticated connection on `channel` (display-only mirrors)."""
++        for conn in list(self.connections):
++            if conn.channel == channel and conn.authenticated:
++                with contextlib.suppress(Exception):
++                    await conn.notify(method, params)
+ 
+     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, channel: str) -> None:
+         conn = Connection(channel, writer, authenticated=channel != KUI)
++        self.connections.add(conn)
+         tasks: set[asyncio.Task[None]] = set()
++        if conn.authenticated:
++            self._session_started(conn)
+         try:
+             while True:
+                 try:
+@@ -107,11 +126,24 @@ class RpcServer:
+         except (ConnectionError, asyncio.CancelledError):
+             pass
+         finally:
++            self.connections.discard(conn)
+             for t in tasks:
+                 t.cancel()
+             with contextlib.suppress(Exception):
+                 writer.close()
+ 
++    def _session_started(self, conn: Connection) -> None:
++        if self.on_session is None:
++            return
++
++        async def run() -> None:
++            with contextlib.suppress(Exception):
++                await self.on_session(conn)  # type: ignore[misc]
++
++        t = asyncio.get_running_loop().create_task(run())
++        self._hooks.add(t)
++        t.add_done_callback(self._hooks.discard)
++
+     async def _handle(self, frame: bytes, conn: Connection) -> None:
+         response = await self.dispatch(frame, conn)
+         if response is not None:
+@@ -149,6 +181,7 @@ class RpcServer:
+             if not secrets.compare_digest(given, token):
+                 raise KernelError("policy.denied", "invalid KUI session token")
+             conn.authenticated = True
++            self._session_started(conn)
+         if method.params_schema:
+             try:
+                 fs.validate(method.params_schema, params)
+diff --git a/kernel/worker_shim.py b/kernel/worker_shim.py
+index 8f0a2fe..b5bbad0 100644
+--- a/kernel/worker_shim.py
++++ b/kernel/worker_shim.py
+@@ -3,9 +3,10 @@
+ Protocol (spec/07 §3.2): one `call` JSON line on stdin; `progress` lines then exactly one `result` or `error`
+ line on stdout. Every line carries the call token so the kernel can check it matches the spawn (CAP-010).
+ 
+-`run(ctx, args)` returns the output object (validated by the kernel against schema/output.json). Receipt data and
+-the dry-run summary are reported through `ctx.receipt(...)` / `ctx.dry_run_summary(...)` **[ASSUMPTION: spec/07
+-fixes the line format but not how run.py hands these to the shim]**.
++`run(ctx, args)` (or undo.py's `undo(ctx, receipt_data)`, CAP-020) returns the output (validated by the kernel
++against schema/output.json). Receipt data and the dry-run summary are reported through `ctx.receipt(...)` /
++`ctx.dry_run_summary(...)` **[ASSUMPTION: spec/07 fixes the line format
++but not how run.py hands these to the shim]**.
+ """
+ 
+ import asyncio
+@@ -49,7 +50,8 @@ def main():
+         spec = importlib.util.spec_from_file_location("capability_run", sys.argv[1])
+         mod = importlib.util.module_from_spec(spec)
+         spec.loader.exec_module(mod)
+-        output = asyncio.run(mod.run(ctx, call["args"]))
++        fn = getattr(mod, "undo" if call.get("fn") == "undo" else "run")
++        output = asyncio.run(fn(ctx, call["args"]))
+     except Exception as e:  # report, never crash silently
+         _emit(
+             {
+diff --git a/kernel/workers.py b/kernel/workers.py
+index 7640e3f..8e04c7f 100644
+--- a/kernel/workers.py
++++ b/kernel/workers.py
+@@ -127,6 +127,8 @@ async def run_worker(
+         except OSError as e:
+             return WorkerOutcome("error", token, error_code="sandbox.spawn_failed", error_message=str(e))
+         call = {"type": "call", "token": token, "args": args, "dry_run": dry_run, "secrets": call_secrets or {}}
++        if cap.function == "undo":
++            call["fn"] = "undo"
+         if idempotency_key:
+             call["idempotency_key"] = idempotency_key
+         assert proc.stdin and proc.stdout and proc.stderr
+diff --git a/pyproject.toml b/pyproject.toml
+index 1b36345..7fda1ca 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -8,8 +8,12 @@ dependencies = [
+   "jsonschema==4.26.0",
+   "referencing==0.37.0",
+   "rfc8785==0.1.4",
++  "PyYAML==6.0.3",
+ ]
+ 
++[project.scripts]
++face = "kernel.cli:main"
++
+ [project.optional-dependencies]
+ dev = [
+   "pytest==9.2.0",
+diff --git a/tests/fixtures/capabilities/builtin/notes.fixture_append/undo.py b/tests/fixtures/capabilities/builtin/notes.fixture_append/undo.py
+new file mode 100644
+index 0000000..dad0a17
+--- /dev/null
++++ b/tests/fixtures/capabilities/builtin/notes.fixture_append/undo.py
+@@ -0,0 +1,2 @@
++async def undo(ctx, receipt_data):
++    return {"deleted": receipt_data["note_id"]}
+diff --git a/tests/fixtures/capabilities/generated/notes.gen_append/undo.py b/tests/fixtures/capabilities/generated/notes.gen_append/undo.py
+new file mode 100644
+index 0000000..dad0a17
+--- /dev/null
++++ b/tests/fixtures/capabilities/generated/notes.gen_append/undo.py
+@@ -0,0 +1,2 @@
++async def undo(ctx, receipt_data):
++    return {"deleted": receipt_data["note_id"]}
+diff --git a/tests/fixtures/vault/memory/people/sam-example.md b/tests/fixtures/vault/memory/people/sam-example.md
+new file mode 100644
+index 0000000..8850e98
+--- /dev/null
++++ b/tests/fixtures/vault/memory/people/sam-example.md
+@@ -0,0 +1,19 @@
++---
++schema_version: 1
++id: mem_01JEXAMPXE000000000000000J
++kind: person
++title: Sam Example is a synthetic colleague
++created: "2026-12-04T09:00:00.000Z"
++updated: "2026-12-04T09:00:00.000Z"
++updated_by: adam
++sensitivity: personal
++user_confirmed: true
++provenance:
++  - source_kind: user_said
++    refs: [conv_01JEXAMPXE000000000000000K]
++    recorded_at: "2026-12-04T09:00:00.000Z"
++    confidence: 1.0
++status: active
++trait_class: none
++---
++Synthetic fixture person.
+diff --git a/tests/fixtures/vault/memory/prefs/broken.md b/tests/fixtures/vault/memory/prefs/broken.md
+new file mode 100644
+index 0000000..8224099
+--- /dev/null
++++ b/tests/fixtures/vault/memory/prefs/broken.md
+@@ -0,0 +1,6 @@
++---
++schema_version: 1
++id: not-a-mem-id
++title: Broken on purpose
++---
++Synthetic fixture with invalid frontmatter.
+diff --git a/tests/fixtures/vault/memory/prefs/old-default.md b/tests/fixtures/vault/memory/prefs/old-default.md
+new file mode 100644
+index 0000000..5666d73
+--- /dev/null
++++ b/tests/fixtures/vault/memory/prefs/old-default.md
+@@ -0,0 +1,18 @@
++---
++schema_version: 1
++id: mem_01JEXAMPXE000000000000000M
++kind: preference
++title: Used to prefer the Work calendar
++created: "2026-11-01T09:00:00.000Z"
++updated: "2026-12-03T14:05:00.000Z"
++updated_by: mary
++sensitivity: personal
++provenance:
++  - source_kind: user_said
++    refs: [conv_01JEXAMPXE000000000000000N]
++    recorded_at: "2026-11-01T09:00:00.000Z"
++    confidence: 0.8
++status: superseded
++trait_class: none
++---
++Synthetic fixture, superseded.
+diff --git a/tests/fixtures/vault/memory/prefs/personal-calendar-default.md b/tests/fixtures/vault/memory/prefs/personal-calendar-default.md
+new file mode 100644
+index 0000000..e60f298
+--- /dev/null
++++ b/tests/fixtures/vault/memory/prefs/personal-calendar-default.md
+@@ -0,0 +1,19 @@
++---
++schema_version: 1
++id: mem_01JEXAMPXE000000000000000H
++kind: preference
++title: Prefers calendar events on the Personal calendar by default
++created: "2026-12-03T14:05:00.000Z"
++updated: "2026-12-03T14:05:00.000Z"
++updated_by: mary
++sensitivity: personal
++provenance:
++  - source_kind: user_said
++    refs: [conv_01JEXAMPXE000000000000000B]
++    recorded_at: "2026-12-03T14:05:00.000Z"
++    confidence: 0.9
++    confidence_basis: stated directly
++status: active
++trait_class: none
++---
++Synthetic fixture: new events go on the Personal calendar unless said otherwise.
+diff --git a/tests/kernel/helpers.py b/tests/kernel/helpers.py
+index 4a3797e..14e23b3 100644
+--- a/tests/kernel/helpers.py
++++ b/tests/kernel/helpers.py
+@@ -97,11 +97,13 @@ class Booted:
+ 
+ @contextlib.asynccontextmanager
+ async def booted(
+-    policy_text: str | None = SPEC_POLICY, *, run_probes: bool = False, **kw: Any
++    policy_text: str | None = SPEC_POLICY, *, run_probes: bool = False, base: Path | None = None, **kw: Any
+ ) -> AsyncIterator[Booted]:
++    """Boot a kernel. With `base`, reuse that tree (restart tests) and leave cleanup to the caller."""
+     import asyncio
+ 
+-    base = short_tmp()
++    owned = base is None
++    base = base or short_tmp()
+     paths = make_paths(base, policy_text)
+     k = Kernel(paths, run_probes=run_probes, **kw)
+     await k.start()
+@@ -116,7 +118,8 @@ async def booted(
+         await core.close()
+         await ui.close()
+         await k.stop()
+-        shutil.rmtree(base, ignore_errors=True)
++        if owned:
++            shutil.rmtree(base, ignore_errors=True)
+ 
+ 
+ def standing_order_draft(
+diff --git a/tests/kernel/test_approvals.py b/tests/kernel/test_approvals.py
+new file mode 100644
+index 0000000..c81ac2c
+--- /dev/null
++++ b/tests/kernel/test_approvals.py
+@@ -0,0 +1,304 @@
++"""P0.3 approval lifecycle: restart re-present (KER-T07), integrity refusal (KER-T08), public summaries (KER-T09),
++notifications, undo by receipt (CAP-020) and `audit.explain`."""
++
++from __future__ import annotations
++
++import asyncio
++import random
++import shutil
++import sqlite3
++import string
++
++import pytest
++
++from kernel.rpc import RpcClient, RpcClientError
++from tests.kernel.helpers import booted, grant_order, needs_sandbox, short_tmp, standing_order_draft
++
++pytestmark = needs_sandbox
++APPEND = {"folder": "Inbox", "text": "synthetic note"}
++
++
++def run(coro):
++    return asyncio.run(coro)
++
++
++async def _next(q: asyncio.Queue, method: str, timeout: float = 5.0) -> dict:
++    while True:
++        msg = await asyncio.wait_for(q.get(), timeout)
++        if msg["method"] == method:
++            return msg["params"]
++
++
++# --- KER-T07 ----------------------------------------------------------------------------------------------------
++
++
++def test_ker_t07_pending_approval_survives_restart_and_still_executes():
++    base = short_tmp()
++
++    async def body():
++        async with booted(base=base) as b:
++            first = await b.execute("notes.fixture_append", APPEND)
++            order = await b.core.call(
++                "policy.draft",
++                standing_order_draft(
++                    ["notes.fixture_append"], constraints=[{"pointer": "/folder", "op": "eq", "value": "Inbox"}]
++                ),
++            )
++        async with booted(base=base) as b:
++            # re-presented to a fresh KUI session as notifications...
++            r, w = await asyncio.open_unix_connection(str(b.paths.ui_sock))
++            ui2 = RpcClient(r, w)
++            await ui2.call("session.hello", {"token": b.paths.ui_token.read_text()})
++            seen = {(await _next(ui2.notifications, "approval.requested"))["id"] for _ in range(2)}
++            await ui2.close()
++            assert seen == {first["approval_id"], order["approval_id"]}
++            # ...and still executable, exactly as approved
++            res = await b.approve(first["approval_id"])
++            assert res["result"]["status"] == "ok"
++            assert (await b.approve(order["approval_id"]))["active"] is True
++            assert not list(b.paths.pending_dir.iterdir())
++
++    try:
++        run(body())
++    finally:
++        shutil.rmtree(base, ignore_errors=True)
++
++
++def test_ker_t07_tampered_saved_call_is_not_executed_after_restart():
++    base = short_tmp()
++
++    async def body():
++        async with booted(base=base) as b:
++            first = await b.execute("notes.fixture_append", APPEND)
++            saved = b.paths.pending_dir / f"{first['approval_id']}.json"
++            saved.write_text(saved.read_text().replace("Inbox", "Elsewhere"))
++        async with booted(base=base) as b:
++            res = await b.approve(first["approval_id"])
++            assert res.get("executed") is False and "result" not in res
++            events = [r.record for r in b.kernel.audit.rows("system") if r.record["event"] == "approval.unrestorable"]
++            assert events and "hash" in events[0]["reason"]
++            assert b.audit_kinds(first["action_id"]) == []
++
++    try:
++        run(body())
++    finally:
++        shutil.rmtree(base, ignore_errors=True)
++
++
++def test_ker_t07_expire_sweep_closes_waiting_call_and_notifies():
++    clock = {"now": "2026-12-07T12:00:00.000Z"}
++
++    async def body():
++        async with booted(clock=lambda: clock["now"]) as b:
++            call = asyncio.create_task(b.execute("notes.fixture_append", APPEND, wait="result"))
++            req = await _next(b.ui.notifications, "approval.requested")
++            core_view = await _next(b.core.notifications, "approval.notify")
++            assert "nonce" not in core_view and "payload_hash" not in core_view  # core can never decide
++            clock["now"] = "2026-12-07T12:10:00.000Z"
++            assert await b.kernel.sweep() == [req["id"]]
++            assert (await _next(b.ui.notifications, "approval.expired"))["approval_id"] == req["id"]
++            res = await asyncio.wait_for(call, 5)
++            assert res["status"] == "denied" and res["error"]["code"] == "approval.expired"
++            assert await b.kernel.sweep() == []  # idempotent
++            assert (await b.ui.call("approval.list_pending"))["pending"] == []
++
++    run(body())
++
++
++def test_sweep_runs_in_the_background():
++    clock = {"now": "2026-12-07T12:00:00.000Z"}
++
++    async def body():
++        async with booted(clock=lambda: clock["now"], sweep_interval_s=0.05) as b:
++            first = await b.execute("notes.fixture_append", APPEND)
++            clock["now"] = "2026-12-07T13:00:00.000Z"
++            expired = await _next(b.ui.notifications, "approval.expired")
++            assert expired["approval_id"] == first["approval_id"]
++
++    run(body())
++
++
++# --- KER-T08 ----------------------------------------------------------------------------------------------------
++
++
++def _tamper(db) -> int:
++    """An attacker with file access rewrites the first action row; returns its seq."""
++    con = sqlite3.connect(db, isolation_level=None)
++    con.execute("DROP TRIGGER audit_log_no_update")
++    (seq,) = con.execute("SELECT min(seq) FROM audit_log WHERE record_json LIKE '%synthetic test call%'").fetchone()
++    con.execute(
++        "UPDATE audit_log SET record_json = replace(record_json, 'synthetic', 'tampered') WHERE seq = ?", (seq,)
++    )
++    con.close()
++    return seq
++
++
++def test_ker_t08_tampered_row_breaks_verify_refuses_t1_reads_still_work():
++    async def body():
++        async with booted() as b:
++            first = await b.execute("notes.fixture_append", APPEND)
++            await b.approve(first["approval_id"])
++            seq = _tamper(b.paths.audit_db)
++            v = await b.ui.call("audit.verify")
++            assert v["ok"] is False and v["broken_at_seq"] == seq
++            t1 = await b.execute("notes.fixture_append", APPEND)
++            assert t1["status"] == "denied" and t1["error"]["code"] == "audit.integrity"
++            t0 = await b.execute("notes.fixture_net_none", {"host": "127.0.0.1", "port": 9})
++            assert t0["status"] == "ok"  # T0 is read-only: still allowed
++            assert (await b.ui.call("audit.explain", {"id": first["action_id"]}))["found"] is True
++            assert (await b.ui.call("audit.query", {}))["records"]
++            assert (await b.ui.call("kernel.status"))["audit_integrity_ok"] is False
++
++    run(body())
++
++
++def test_ker_t08_tampered_log_at_startup_means_safe_mode_but_reads_and_approver_work():
++    base = short_tmp()
++
++    async def body():
++        async with booted(base=base) as b:
++            first = await b.execute("notes.fixture_append", APPEND)
++            await b.approve(first["approval_id"])
++        _tamper(base / "FACE-Kernel" / "data" / "audit.db")
++        async with booted(base=base) as b:
++            st = await b.ui.call("kernel.status")
++            assert st["safe_mode"] and not st["audit_integrity_ok"]
++            assert (await b.execute("notes.fixture_append", APPEND))["error"]["code"] == "kernel.safe_mode"
++            assert (await b.ui.call("audit.explain", {"id": first["action_id"]}))["found"] is True
++            assert (await b.ui.call("approval.list_pending"))["pending"] == []  # KUI still serves (ARC-037)
++
++    try:
++        run(body())
++    finally:
++        shutil.rmtree(base, ignore_errors=True)
++
++
++# --- KER-T09 ----------------------------------------------------------------------------------------------------
++
++
++def _personal(rng: random.Random) -> str:
++    return "Syn" + "".join(rng.choice(string.ascii_letters) for _ in range(10))
++
++
++def test_ker_t09_summary_public_never_contains_arg_strings():
++    rng = random.Random(20261207)
++
++    async def body():
++        async with booted() as b:
++            checked = 0
++            for _ in range(25):
++                args = {"folder": _personal(rng), "text": _personal(rng) + " dentist " + _personal(rng)}
++                invite = {"calendar": _personal(rng), "title": _personal(rng), "invitees": [_personal(rng)]}
++                for cap, a in (
++                    ("notes.fixture_append", args),
++                    ("calendar.fixture_invite", invite),
++                    ("notes.gen_append", args),
++                ):
++                    res = await b.execute(cap, a)
++                    apr = await b.pending(res["approval_id"])
++                    strings = [v for v in a.values() if isinstance(v, str)] + a.get("invitees", [])
++                    for s in strings:
++                        assert s not in apr["summary_public"], (cap, s)
++                    assert "<personal: see it on the Mac>" in apr["summary_public"]
++                    checked += 1
++                value = _personal(rng)
++                so = await b.core.call(
++                    "policy.draft",
++                    standing_order_draft(
++                        ["notes.fixture_append"], constraints=[{"pointer": "/folder", "op": "eq", "value": value}]
++                    ),
++                )
++                assert value not in (await b.pending(so["approval_id"]))["summary_public"]
++                checked += 1
++            assert checked == 100
++
++    run(body())
++
++
++# --- undo by receipt (CAP-020) -----------------------------------------------------------------------------------
++
++
++def test_undo_of_t1_action_asks_then_runs_and_cannot_repeat():
++    async def body():
++        async with booted() as b:
++            first = await b.execute("notes.fixture_append", APPEND)
++            done = (await b.approve(first["approval_id"]))["result"]
++            undo = await b.ui.call("capability.undo", {"action_id": first["action_id"]})
++            assert undo["status"] == "pending_approval"  # same tier as the original
++            apr = await b.pending(undo["approval_id"])
++            assert apr["summary_plain"].startswith("Undo:")
++            with pytest.raises(RpcClientError) as e:  # one undo in flight at a time
++                await b.ui.call("capability.undo", {"action_id": first["action_id"]})
++            assert e.value.code == "cap.undo_unavailable"
++            out = (await b.approve(undo["approval_id"]))["result"]
++            assert out["status"] == "ok" and out["output"] == {"deleted": done["receipt"]["data"]["note_id"]}
++            rec = b.kernel.audit.get(undo["action_id"])[-1].record
++            assert rec["capability"] == "notes.fixture_append.undo@1.0.0"
++            assert rec["supersedes"] == first["action_id"]
++            assert rec["args"] == done["receipt"]["data"]  # receipt only, never re-derived from args (DAT-034)
++            with pytest.raises(RpcClientError) as e:
++                await b.ui.call("capability.undo", {"action_id": first["action_id"]})
++            assert e.value.code == "cap.undo_unavailable" and "already undone" in e.value.error["message"]
++            ex = await b.ui.call("audit.explain", {"id": first["action_id"]})
++            assert ex["undone_by"] == undo["action_id"]
++
++    run(body())
++
++
++def test_undo_refuses_actions_without_receipts():
++    async def body():
++        async with booted() as b:
++            t0 = await b.execute("notes.fixture_net_none", {"host": "127.0.0.1", "port": 9})
++            with pytest.raises(RpcClientError) as e:
++                await b.ui.call("capability.undo", {"action_id": t0["action_id"]})
++            assert e.value.code == "cap.undo_unavailable"
++            with pytest.raises(RpcClientError) as e:
++                await b.ui.call("capability.undo", {"action_id": "act_01JZZZZZZZZZZZZZZZZZZZZZZZ"})
++            assert e.value.code == "cap.not_found"
++
++    run(body())
++
++
++def test_undo_still_works_in_safe_mode():
++    async def body():
++        async with booted() as b:
++            first = await b.execute("notes.fixture_append", APPEND)
++            await b.approve(first["approval_id"])
++            b.kernel._enter_safe_mode("test: simulated failed self-test")
++            assert (await b.execute("notes.fixture_append", APPEND))["error"]["code"] == "kernel.safe_mode"
++            undo = await b.ui.call("capability.undo", {"action_id": first["action_id"]})
++            assert (await b.approve(undo["approval_id"]))["result"]["status"] == "ok"
++
++    run(body())
++
++
++# --- explain ---------------------------------------------------------------------------------------------------
++
++
++def test_explain_returns_record_approval_chain_and_standing_order():
++    async def body():
++        async with booted() as b:
++            so_id = await grant_order(
++                b,
++                standing_order_draft(
++                    ["notes.fixture_append"], constraints=[{"pointer": "/folder", "op": "eq", "value": "Inbox"}]
++                ),
++            )
++            auto = await b.execute(
++                "notes.fixture_append", APPEND, context=[{"id": "turn:7", "trust": "user", "sensitivity": "personal"}]
++            )
++            ex = await b.core.call("audit.explain", {"id": auto["action_id"]})
++            assert [a["result"]["status"] for a in ex["actions"]] == ["started", "ok"]
++            assert ex["standing_order"]["id"] == so_id and ex["context_refs"] == ["turn:7"]
++            asked = await b.execute("notes.fixture_append", {**APPEND, "folder": "Work"})
++            ex = await b.core.call("audit.explain", {"id": asked["action_id"]})
++            assert ex["found"] and ex["actions"] == [] and ex["approvals"][0]["outcome"] is None
++            assert "nonce" not in ex["approvals"][0]["request"]  # K-CORE view
++            await b.ui.call(
++                "approval.respond",
++                b.decision(await b.pending(asked["approval_id"]), "reject", reason="not that folder"),
++            )
++            ex = await b.ui.call("audit.explain", {"id": asked["action_id"]})
++            assert ex["approvals"][0]["outcome"]["record"]["reason"] == "not that folder"
++
++    run(body())
+diff --git a/tests/kernel/test_approver_panel.py b/tests/kernel/test_approver_panel.py
+new file mode 100644
+index 0000000..d05499d
+--- /dev/null
++++ b/tests/kernel/test_approver_panel.py
+@@ -0,0 +1,59 @@
++"""face-approver (Swift, Zone 0) speaks KUI: authenticated read-only listing against a real kernel."""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import shutil
++import subprocess
++from pathlib import Path
++
++import pytest
++
++from tests.kernel.helpers import booted, needs_sandbox
++
++PKG = Path(__file__).resolve().parents[2] / "helpers" / "macos" / "approver"
++pytestmark = [
++    needs_sandbox,
++    pytest.mark.skipif(shutil.which("swift") is None, reason="needs the Swift toolchain"),
++]
++
++
++@pytest.fixture(scope="module")
++def approver() -> Path:
++    subprocess.run(["swift", "build", "--package-path", str(PKG)], check=True, capture_output=True, timeout=600)
++    out = subprocess.run(
++        ["swift", "build", "--package-path", str(PKG), "--show-bin-path"], check=True, capture_output=True, text=True
++    )
++    return Path(out.stdout.strip()) / "face-approver"
++
++
++async def _run(*argv: str, stdin: bytes = b"") -> tuple[int, bytes, bytes]:
++    p = await asyncio.create_subprocess_exec(
++        *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
++    )
++    out, err = await asyncio.wait_for(p.communicate(stdin), 30)
++    return p.returncode, out, err
++
++
++def test_approver_lists_kernel_rendered_cards(approver):
++    async def body():
++        async with booted() as b:
++            res = await b.execute("notes.fixture_append", {"folder": "SynFolderXyz", "text": "synthetic"})
++            sock, tok = str(b.paths.ui_sock), str(b.paths.ui_token)
++            code, out, err = await _run(str(approver), "--socket", sock, "--token-file", tok, "--list")
++            assert code == 0, err
++            [item] = json.loads(out)
++            apr = await b.pending(res["approval_id"])
++            assert item["id"] == apr["id"] and item["tier"] == "T1" and item["approver_may_decide"] is True
++            assert item["card"].startswith(apr["summary_plain"])
++            # token over stdin (how the kernel will hand it over at spawn)
++            code, out, _ = await _run(
++                str(approver), "--socket", sock, "--token-stdin", "--list", stdin=b.paths.ui_token.read_bytes() + b"\n"
++            )
++            assert code == 0 and json.loads(out)[0]["id"] == apr["id"]
++            # wrong token: refused by the kernel, nothing listed
++            code, out, err = await _run(str(approver), "--socket", sock, "--token-stdin", "--list", stdin=b"0" * 64)
++            assert code == 1 and b"policy.denied" in err and out == b""
++
++    asyncio.run(body())
+diff --git a/tests/kernel/test_cli.py b/tests/kernel/test_cli.py
+new file mode 100644
+index 0000000..e7def12
+--- /dev/null
++++ b/tests/kernel/test_cli.py
+@@ -0,0 +1,95 @@
++"""QUA-T06: `face` CLI round-trips (explain / undo / what-do-you-know) against a booted kernel and fixtures."""
++
++from __future__ import annotations
++
++import asyncio
++import io
++from pathlib import Path
++
++from kernel.cli import amain
++from tests.kernel.helpers import booted, needs_sandbox
++
++VAULT = Path(__file__).resolve().parents[1] / "fixtures" / "vault"
++APPEND = {"folder": "Inbox", "text": "synthetic note"}
++
++
++async def face(b, *argv: str, answers: tuple[str, ...] = ()) -> tuple[int, str]:
++    out, it = io.StringIO(), iter(answers)
++
++    def confirm(q: str) -> bool:
++        out.write(q + "\n")
++        return next(it, "n") == "y"
++
++    code = await amain(["--kernel-dir", str(b.paths.root), *argv], out, confirm)
++    return code, out.getvalue()
++
++
++@needs_sandbox
++def test_qua_t06_approve_explain_undo_round_trip():
++    async def body():
++        async with booted() as b:
++            first = await b.execute("notes.fixture_append", APPEND)
++            code, out = await face(b, "approvals")
++            assert code == 0 and first["approval_id"] in out and "Synthetic test capability" in out
++            code, out = await face(b, "approve", first["approval_id"], answers=("n",))
++            assert code == 1 and "left undecided" in out
++            code, out = await face(b, "approve", first["approval_id"], "--as", "adam", answers=("y",))
++            assert code == 0 and f"{first['action_id']}: ok" in out
++
++            code, out = await face(b, "explain", first["action_id"])
++            assert code == 0
++            assert "approved by adam via cli" in out and "why (as given by doer): synthetic test call" in out
++            assert "undo available" in out
++
++            code, out = await face(b, "undo", first["action_id"], answers=("y",))
++            assert code == 0 and "Undo:" in out
++            code, out = await face(b, "explain", first["action_id"])
++            assert "undone by act_" in out
++            code, out = await face(b, "undo", first["action_id"])
++            assert code == 1 and "cap.undo_unavailable" in out and "already undone" in out
++
++            code, out = await face(b, "audit", "--cap", "notes.*")
++            assert code == 0 and "notes.fixture_append.undo@1.0.0" in out and "notes.fixture_append@1.0.0" in out
++            code, out = await face(b, "audit", "verify")
++            assert code == 0 and "audit chain ok" in out
++            code, out = await face(b, "status")
++            assert code == 0 and "safe mode: off" in out
++
++    asyncio.run(body())
++
++
++@needs_sandbox
++def test_reject_with_reason_shows_in_explain():
++    async def body():
++        async with booted() as b:
++            first = await b.execute("notes.fixture_append", APPEND)
++            code, out = await face(b, "reject", first["approval_id"], "--yes", "--reason", "wrong folder")
++            assert code == 0 and "approval.rejected" in out
++            code, out = await face(b, "explain", first["action_id"])
++            assert "rejected by" in out and "wrong folder" in out and "approved by" not in out
++
++    asyncio.run(body())
++
++
++def test_qua_t06_what_do_you_know_reads_vault_with_provenance():
++    out = io.StringIO()
++    assert asyncio.run(amain(["what-do-you-know", "--vault", str(VAULT)], out)) == 0
++    text = out.getvalue()
++    assert "I know 2 thing(s) (1 superseded/rejected not shown)." in text
++    assert "Prefers calendar events on the Personal calendar by default" in text
++    assert "from user_said conv_01JEXAMPXE000000000000000B confidence 0.9 (stated directly)" in text
++    assert "you confirmed" in text  # Sam Example
++    assert "Used to prefer the Work calendar" not in text
++    assert "! could not read memory/prefs/broken.md" in text  # honest about what it couldn't parse
++
++
++def test_unbuilt_commands_say_so(tmp_path):
++    out = io.StringIO()
++    assert asyncio.run(amain(["--kernel-dir", str(tmp_path), "wipe"], out)) == 2
++    assert "not available yet" in out.getvalue()
++
++
++def test_kernel_down_is_reported(tmp_path):
++    out = io.StringIO()
++    assert asyncio.run(amain(["--kernel-dir", str(tmp_path), "status"], out)) == 3
++    assert "not reachable" in out.getvalue()
+diff --git a/tests/kernel/test_kernel_flow.py b/tests/kernel/test_kernel_flow.py
+index 7f24e77..a08cdf8 100644
+--- a/tests/kernel/test_kernel_flow.py
++++ b/tests/kernel/test_kernel_flow.py
+@@ -235,7 +235,9 @@ def test_ker_t06_late_decision_rejected_and_expiry_recorded():
+                 await b.ui.call("approval.respond", b.decision(apr))
+             assert e.value.code == "approval.expired"
+             assert [r.kind for r in b.kernel.audit.rows("approval_expired")] == ["approval_expired"]
+-            assert b.audit_kinds(first["action_id"]) == []
++            # nothing ran; the call is closed out as denied/expired so `face explain` can say what happened
++            assert b.audit_kinds(first["action_id"]) == [("action", "denied")]
++            assert b.kernel.audit.get(first["action_id"])[0].record["result"]["error_code"] == "approval.expired"
+ 
+     run(body())
+ 
+-- 
+2.50.1 (Apple Git-155)
+

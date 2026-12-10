@@ -1,0 +1,1284 @@
+From b2490c689ae6c79ce0105e5ba9870f2ce43fe81d Mon Sep 17 00:00:00 2001
+From: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 14:33:41 -0800
+Subject: [PATCH] =?UTF-8?q?P0.4:=20U12=20Keychain=20broker=20spike=20?=
+ =?UTF-8?q?=E2=80=94=20security-CLI=20and=20signed=20Swift=20broker=20path?=
+ =?UTF-8?q?s,=20measurements,=20recommendation?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: bot_apk <apk@cognition.ai>
+---
+ README.md                                     |   2 +
+ docs/spikes/u12-keychain-broker.md            |  87 ++++++++
+ docs/spikes/u12-results-vm.json               |  49 +++++
+ helpers/macos/keychain-broker/Package.swift   |   9 +
+ helpers/macos/keychain-broker/README.md       |  14 ++
+ .../Sources/face-keychain-broker/main.swift   | 199 ++++++++++++++++++
+ kernel/cli.py                                 |  47 ++++-
+ kernel/kernel.py                              | 103 +++++++--
+ kernel/secrets/__init__.py                    | 171 ++++++++++++++-
+ .../notes.fixture_secret/capability.toml      |  12 ++
+ .../builtin/notes.fixture_secret/run.py       |   6 +
+ .../notes.fixture_secret/schema/input.json    |   1 +
+ .../notes.fixture_secret/schema/output.json   |   1 +
+ tests/kernel/test_secrets.py                  | 185 ++++++++++++++++
+ tools/spikes/u12_measure.py                   | 160 ++++++++++++++
+ 15 files changed, 1029 insertions(+), 17 deletions(-)
+ create mode 100644 docs/spikes/u12-keychain-broker.md
+ create mode 100644 docs/spikes/u12-results-vm.json
+ create mode 100644 helpers/macos/keychain-broker/Package.swift
+ create mode 100644 helpers/macos/keychain-broker/README.md
+ create mode 100644 helpers/macos/keychain-broker/Sources/face-keychain-broker/main.swift
+ create mode 100644 tests/fixtures/capabilities/builtin/notes.fixture_secret/capability.toml
+ create mode 100644 tests/fixtures/capabilities/builtin/notes.fixture_secret/run.py
+ create mode 100644 tests/fixtures/capabilities/builtin/notes.fixture_secret/schema/input.json
+ create mode 100644 tests/fixtures/capabilities/builtin/notes.fixture_secret/schema/output.json
+ create mode 100644 tests/kernel/test_secrets.py
+ create mode 100644 tools/spikes/u12_measure.py
+
+diff --git a/README.md b/README.md
+index 4f73463..26fc5fd 100644
+--- a/README.md
++++ b/README.md
+@@ -50,6 +50,8 @@ Kernel tests under `tests/kernel/` run real sandboxed workers via `/usr/bin/sand
+ `face what-do-you-know --vault <path>`. Point it at a kernel with `--kernel-dir` or `FACE_KERNEL_DIR`.
+ Commands from later packages (`wipe`, `secret`, `replay`, `reindex`, `audit purge`) say so and exit 2.
+ The Zone 0 approver panel is a Swift package in `helpers/macos/approver/` (`swift test --package-path …`).
++`face secret set|list|delete` manage Keychain keys (the value is read from stdin). The two U12 Keychain broker
++candidates and the recommendation are in `docs/spikes/u12-keychain-broker.md`; the choice is Adam's.
+ Synthetic capabilities for them live in `tests/fixtures/capabilities/`. Tests marked `needs_real_mac` are xfailed on the VM.
+ 
+ `kernel/face_schemas/{json,models}`, `core/schemas/` and `migrations/` are generated from `spec/01-data-model.md`; never edit them by hand.
+diff --git a/docs/spikes/u12-keychain-broker.md b/docs/spikes/u12-keychain-broker.md
+new file mode 100644
+index 0000000..e4e7fe9
+--- /dev/null
++++ b/docs/spikes/u12-keychain-broker.md
+@@ -0,0 +1,87 @@
++# U12 spike: Keychain broker — recommendation (P0.4)
++
++**Status:** recommendation for Adam. **The final path is Adam's decision** (spec/15 P0.4, cloud/P0-session-brief.md).
++Both candidates are implemented behind one kernel interface (`kernel/secrets`), so either can be switched on
++without code changes elsewhere.
++
++## Question (spec/16 U12, spec/00 U-12, spec/02 KER-060/061)
++
++Can the Python kernel keep API keys in the Keychain so that **only the kernel/helper** can read them, without
++prompts that block a headless service? Candidates:
++
++| | A — `security` CLI (KER-061 fallback) | B — signed Swift broker (`helpers/macos/keychain-broker`) |
++|---|---|---|
++| Who touches the Keychain | the kernel spawns `/usr/bin/security` per operation | a long-lived kernel-spawned Swift child, framed JSON-RPC over stdio |
++| Who the item ACL trusts | `/usr/bin/security` (Apple-signed, used by everything) | that broker binary's code signature |
++| Kernel code | `SecurityCliStore` | `HelperBrokerStore` |
++
++## What was measured
++
++`python tools/spikes/u12_measure.py --prompt-probe` on this session's macOS VM (macOS 26.6.2, arm64, throwaway
++keychain, ad-hoc signed broker, synthetic canary value). Raw output: [`u12-results-vm.json`](u12-results-vm.json).
++
++| Measurement | A — security CLI | B — Swift broker |
++|---|---|---|
++| `get` latency, median / p95 (20 rounds) | 11.5 / 13.7 ms | 0.35 / 0.57 ms (warm); 8.0 ms first call incl. spawn |
++| `set` latency, median / p95 | 13.2 / 15.5 ms | 2.3 / 3.4 ms |
++| ACL "decrypt" trusted apps | `/usr/bin/security` | `…/face-keychain-broker` only |
++| Item read by an **unrelated user process** (runs `/usr/bin/security`) | **read the value, no prompt** | n/a — see next row |
++| Broker item read via `security find-generic-password` | — | **blocked**: Keychain dialog, killed after 8 s |
++| Broker item read by the **same broker rebuilt** (debug → release) | — | **refused** (`-25293`): ad-hoc ACL is bound to the cdhash |
++| Data-protection keychain (`kSecAttrAccessibleAfterFirstUnlock`, KER-060) | not available to `security` | **`-34018` missing entitlement** (needs `keychain-access-groups` + provisioning profile) |
++| Value in argv? | no (`security -i` reads the command on stdin) | no (stdin frame) |
++| Value restrictions | printable ASCII, no `"` or `\` (stdin quoting) | none (UTF-8) |
++
++Signature of the broker as built here: `flags=0x2(adhoc)`, designated requirement `cdhash H"…"`.
++
++## Findings
++
++1. **A gives no isolation from other user processes.** Any process that can exec `/usr/bin/security` reads the
++   key silently. Core and workers cannot (core.sb and worker.sb deny that exec; tested in P0.2), but any other app
++   or script running as Adam can. This is weaker than spec/00's "ACL = kernel/helper signing identities".
++2. **B gives real isolation**: other binaries get a Keychain dialog (which Adam would see and can deny) or, with
++   interaction disabled, a hard error. Nothing reads the key silently.
++3. **B with ad-hoc signing breaks on every rebuild**: the ACL is pinned to the cdhash, so a rebuilt broker cannot
++   read its own items. With a stable signing identity (Developer ID, or a local self-signed code-signing cert),
++   the designated requirement is identity-based and survives rebuilds. **Not measurable on this VM** (no
++   certificate; `needs-real-mac`).
++4. **KER-060's `kSecAttrAccessibleAfterFirstUnlock` is a data-protection-keychain attribute**; using that
++   keychain needs an entitlement that ad-hoc and plain Developer ID command-line tools do not have. Both
++   candidates therefore use the legacy (file-based) login keychain, which has no "after first unlock" class: the
++   item is readable while the login keychain is unlocked. Spec conflict, noted for Adam.
++5. **Prompts on a headless kernel**: B with user interaction disabled never prompts; a refused read fails the call
++   with `cap.failed` (spec/02 §11 "never falls back to plaintext"). A never prompts because `security` is always
++   trusted, which is why finding 1 holds.
++6. Latency is irrelevant at the kernel's call rates (a few secrets per capability call); B is faster.
++
++## Recommendation (for Adam to accept or change)
++
++**B — the Swift broker — signed with a stable identity**, as spec/00 Q19 anticipated. Options for the identity, in
++order of preference:
++
++1. Adam's Apple Developer ID (if he has one): survives rebuilds, also fixes U-04 (TCC grants) for the helper.
++2. A local self-signed code-signing certificate created once in Keychain Access: survives rebuilds; no Apple
++   account needed. Its private key sits in the login keychain.
++3. Ad-hoc (as built here): works until the next rebuild, then needs a re-ACL step: the install script deletes and
++   re-stores the keys via `face secret set` after each broker rebuild.
++
++Keep **A** only as the documented bootstrap/fallback (KER-061) and accept finding 1 explicitly if it is used.
++
++When the helper (P0.5) exists, fold the broker into it as `secret.get/set/delete/list` on K-HELPER-ACT (KER-061);
++the stdio framing and method names here are the same, so `HelperBrokerStore` only changes transport.
++
++## Needs Adam / a real Mac
++
++- Choose A or B, and the signing identity for B (finding 3).
++- Re-run `tools/spikes/u12_measure.py --default-keychain --prompt-probe` on the Mac with the chosen identity:
++  check that a rebuilt broker still reads its items, and that the login keychain behaves like the throwaway one.
++- Accept finding 4 (no AfterFirstUnlock without a provisioning profile), or decide to get one.
++
++## What is wired now
++
++- `Kernel(secret_store=…)` takes either store. A capability that declares `secrets = ["x"]` gets only `x`, fetched
++  per call; a missing secret fails the call (`cap.failed`), never a plaintext fallback. The action record lists
++  `secret x used`, never the value; outputs are scrubbed of secret values before the audit write (KER-062).
++- KUI `secret.set` / `secret.list` / `secret.delete`; `face secret set <name>` reads the value from stdin (hidden
++  prompt on a terminal), never argv. Each set/delete writes a `system` audit record with the name only.
++- No store is chosen by default: with `secret_store=None` capabilities needing secrets fail closed.
+diff --git a/docs/spikes/u12-results-vm.json b/docs/spikes/u12-results-vm.json
+new file mode 100644
+index 0000000..329831a
+--- /dev/null
++++ b/docs/spikes/u12-results-vm.json
+@@ -0,0 +1,49 @@
++{
++  "macos": "26.6.2",
++  "machine": "arm64",
++  "keychain": "/private/tmp/u12-3wldt7e1/u12.keychain-db",
++  "broker_signature": [
++    "Identifier=face-keychain-broker-5555494446ab546a5cd83c739853f4e705b774e9",
++    "Format=Mach-O thin (arm64)",
++    "CodeDirectory v=20400 size=662 flags=0x2(adhoc) hashes=9+7 location=embedded"
++  ],
++  "broker_designated_requirement": "# designated => cdhash H\"918d8d9e26043a2b7ec01776e291a616ebc4193b\"",
++  "A_security_cli": {
++    "set": {
++      "median_ms": 13.2,
++      "p95_ms": 15.47
++    },
++    "get": {
++      "median_ms": 11.53,
++      "p95_ms": 13.72
++    },
++    "acl_trusted_apps": [
++      "/usr/bin/security (OK)"
++    ]
++  },
++  "B_swift_broker": {
++    "set": {
++      "median_ms": 2.3,
++      "p95_ms": 3.35
++    },
++    "get": {
++      "median_ms": 0.35,
++      "p95_ms": 0.57
++    },
++    "acl_trusted_apps": [
++      "/Users/devin/repos/mary-noble/helpers/macos/keychain-broker/.build/arm64-apple-macosx/debug/face-keychain-broker (OK)"
++    ],
++    "first_get_including_spawn": {
++      "median_ms": 7.96,
++      "p95_ms": 7.96
++    }
++  },
++  "A_item_read_by_unrelated_process": "read the value",
++  "B_item_read_after_rebuild": "refused (The user name or passphrase you entered is not correct. (OSStatus -25293))",
++  "B_item_read_via_security_cli": "blocked (prompt or hang; killed after 8s)",
++  "B_data_protection_keychain_probe": {
++    "add_status": -34018,
++    "add_message": "A required entitlement isn't present.",
++    "delete_status": 0
++  }
++}
+diff --git a/helpers/macos/keychain-broker/Package.swift b/helpers/macos/keychain-broker/Package.swift
+new file mode 100644
+index 0000000..7f927f7
+--- /dev/null
++++ b/helpers/macos/keychain-broker/Package.swift
+@@ -0,0 +1,9 @@
++// swift-tools-version:5.9
++import PackageDescription
++
++// U12 spike, candidate B: a signed Swift binary that owns the Keychain items (ACL = this binary's code signature).
++let package = Package(
++    name: "face-keychain-broker",
++    platforms: [.macOS(.v14)],
++    targets: [.executableTarget(name: "face-keychain-broker", linkerSettings: [.linkedFramework("Security")])]
++)
+diff --git a/helpers/macos/keychain-broker/README.md b/helpers/macos/keychain-broker/README.md
+new file mode 100644
+index 0000000..9e603e4
+--- /dev/null
++++ b/helpers/macos/keychain-broker/README.md
+@@ -0,0 +1,14 @@
++# face-keychain-broker (U12 spike, candidate B)
++
++Swift binary that owns the Keychain items holding Mary's keys: generic passwords, service `ai.face.secrets.<name>`,
++account `face`, ACL trusting only this binary's code signature. The kernel spawns it and speaks framed JSON-RPC
++over stdin/stdout (`secret.get/set/delete/list`, `broker.info`, `broker.probe_data_protection`). User interaction
++is disabled, so a refused access is an error, never a dialog.
++
++Findings and the recommendation: [`docs/spikes/u12-keychain-broker.md`](../../../docs/spikes/u12-keychain-broker.md).
++Built ad-hoc signed here, which pins the ACL to the cdhash, so every rebuild loses access to its old items. A stable
++signing identity is Adam's decision. When the helper lands (P0.5), this folds into it on K-HELPER-ACT (KER-061).
++
++```sh
++swift build -c release --package-path helpers/macos/keychain-broker
++```
+diff --git a/helpers/macos/keychain-broker/Sources/face-keychain-broker/main.swift b/helpers/macos/keychain-broker/Sources/face-keychain-broker/main.swift
+new file mode 100644
+index 0000000..25fa48b
+--- /dev/null
++++ b/helpers/macos/keychain-broker/Sources/face-keychain-broker/main.swift
+@@ -0,0 +1,199 @@
++import Foundation
++import Security
++
++// face-keychain-broker — U12 spike candidate B (spec/02 KER-060/061).
++// Spoken to by the kernel over stdin/stdout: 4-byte big-endian length + JSON-RPC (same framing as spec/00 §8).
++// Methods: secret.set {name, value}, secret.get {name}, secret.delete {name}, secret.list {},
++//          broker.info {}, broker.probe_data_protection {}.
++// Items: generic password, service "ai.face.secrets.<name>", account "face"; legacy-keychain ACL trusts only this
++// binary (its code signature). User interaction is disabled: an access the ACL does not allow fails, never prompts.
++//
++//   face-keychain-broker [--keychain <path>]     (path: a test keychain; default: the user's default keychain)
++
++let servicePrefix = "ai.face.secrets."
++let account = "face"
++var keychainPath: String?
++var args = CommandLine.arguments.dropFirst().makeIterator()
++while let a = args.next() {
++    if a == "--keychain" { keychainPath = args.next() }
++}
++
++struct BrokerError: Error {
++    let status: OSStatus
++    let message: String
++    init(_ status: OSStatus, _ message: String? = nil) {
++        self.status = status
++        self.message = message ?? (SecCopyErrorMessageString(status, nil) as String? ?? "OSStatus \(status)")
++    }
++}
++
++func check(_ status: OSStatus) throws {
++    if status != errSecSuccess { throw BrokerError(status) }
++}
++
++func openKeychain() throws -> SecKeychain? {
++    guard let path = keychainPath else { return nil }
++    var kc: SecKeychain?
++    try check(SecKeychainOpen(path, &kc))
++    return kc
++}
++
++let keychain: SecKeychain? = {
++    do { return try openKeychain() } catch { return nil }
++}()
++
++func validName(_ v: Any?) throws -> String {
++    guard let n = v as? String, n.range(of: "^[a-z][a-z0-9_]*$", options: .regularExpression) != nil, n.count <= 64
++    else { throw BrokerError(errSecParam, "secret name must match ^[a-z][a-z0-9_]*$") }
++    return n
++}
++
++func baseQuery(_ name: String) -> [String: Any] {
++    var q: [String: Any] = [
++        kSecClass as String: kSecClassGenericPassword,
++        kSecAttrService as String: servicePrefix + name,
++        kSecAttrAccount as String: account,
++    ]
++    if let kc = keychain { q[kSecMatchSearchList as String] = [kc] }
++    return q
++}
++
++func selfOnlyAccess(_ label: String) throws -> SecAccess {
++    var me: SecTrustedApplication?
++    try check(SecTrustedApplicationCreateFromPath(nil, &me))  // nil = this executable
++    var access: SecAccess?
++    try check(SecAccessCreate(label as CFString, [me!] as CFArray, &access))
++    return access!
++}
++
++func setSecret(_ name: String, _ value: String) throws {
++    let data = Data(value.utf8)
++    let status = SecItemUpdate(baseQuery(name) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
++    if status == errSecItemNotFound {
++        var add = baseQuery(name)
++        add.removeValue(forKey: kSecMatchSearchList as String)
++        if let kc = keychain { add[kSecUseKeychain as String] = kc }
++        add[kSecValueData as String] = data
++        add[kSecAttrLabel as String] = servicePrefix + name
++        add[kSecAttrAccess as String] = try selfOnlyAccess(servicePrefix + name)
++        try check(SecItemAdd(add as CFDictionary, nil))
++    } else {
++        try check(status)
++    }
++}
++
++func getSecret(_ name: String) throws -> String? {
++    var q = baseQuery(name)
++    q[kSecReturnData as String] = true
++    q[kSecMatchLimit as String] = kSecMatchLimitOne
++    var out: CFTypeRef?
++    let status = SecItemCopyMatching(q as CFDictionary, &out)
++    if status == errSecItemNotFound { return nil }
++    try check(status)
++    return String(data: out as! Data, encoding: .utf8)
++}
++
++func deleteSecret(_ name: String) throws -> Bool {
++    let status = SecItemDelete(baseQuery(name) as CFDictionary)
++    if status == errSecItemNotFound { return false }
++    try check(status)
++    return true
++}
++
++func listSecrets() throws -> [String] {
++    var q: [String: Any] = [
++        kSecClass as String: kSecClassGenericPassword,
++        kSecAttrAccount as String: account,
++        kSecReturnAttributes as String: true,
++        kSecMatchLimit as String: kSecMatchLimitAll,
++    ]
++    if let kc = keychain { q[kSecMatchSearchList as String] = [kc] }
++    var out: CFTypeRef?
++    let status = SecItemCopyMatching(q as CFDictionary, &out)
++    if status == errSecItemNotFound { return [] }
++    try check(status)
++    let items = out as? [[String: Any]] ?? []
++    return items.compactMap { ($0[kSecAttrService as String] as? String) }
++        .filter { $0.hasPrefix(servicePrefix) }
++        .map { String($0.dropFirst(servicePrefix.count)) }
++        .sorted()
++}
++
++/// Can this binary use the data-protection keychain (kSecAttrAccessibleAfterFirstUnlock, per KER-060)?
++/// That keychain needs a keychain-access-groups entitlement, i.e. a provisioning profile; report what happens.
++func probeDataProtection() -> [String: Any] {
++    let q: [String: Any] = [
++        kSecClass as String: kSecClassGenericPassword,
++        kSecAttrService as String: servicePrefix + "u12_dp_probe",
++        kSecAttrAccount as String: account,
++        kSecUseDataProtectionKeychain as String: true,
++        kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
++        kSecValueData as String: Data("probe".utf8),
++    ]
++    let add = SecItemAdd(q as CFDictionary, nil)
++    var del: OSStatus = errSecSuccess
++    if add == errSecSuccess || add == errSecDuplicateItem {
++        del = SecItemDelete([kSecClass as String: kSecClassGenericPassword,
++                             kSecAttrService as String: servicePrefix + "u12_dp_probe",
++                             kSecUseDataProtectionKeychain as String: true] as CFDictionary)
++    }
++    return ["add_status": Int(add), "add_message": SecCopyErrorMessageString(add, nil) as String? ?? "",
++            "delete_status": Int(del)]
++}
++
++func handle(_ method: String, _ p: [String: Any]) throws -> Any {
++    switch method {
++    case "secret.set":
++        guard let v = p["value"] as? String, !v.isEmpty else { throw BrokerError(errSecParam, "value required") }
++        try setSecret(try validName(p["name"]), v)
++        return ["ok": true]
++    case "secret.get":
++        let v = try getSecret(try validName(p["name"]))
++        return v.map { ["found": true, "value": $0] as [String: Any] } ?? ["found": false]
++    case "secret.delete": return ["deleted": try deleteSecret(try validName(p["name"]))]
++    case "secret.list": return ["names": try listSecrets()]
++    case "broker.info":
++        return ["executable": CommandLine.arguments[0], "keychain": keychainPath ?? "default",
++                "pid": Int(getpid())]
++    case "broker.probe_data_protection": return probeDataProtection()
++    default: throw BrokerError(errSecUnimplemented, "unknown method \(method)")
++    }
++}
++
++// --- framed stdio loop ---------------------------------------------------------------------------------------
++
++SecKeychainSetUserInteractionAllowed(false)
++let input = FileHandle.standardInput
++let output = FileHandle.standardOutput
++
++func readExact(_ n: Int) -> Data? {
++    var buf = Data()
++    while buf.count < n {
++        let chunk = input.readData(ofLength: n - buf.count)
++        if chunk.isEmpty { return nil }
++        buf.append(chunk)
++    }
++    return buf
++}
++
++func reply(_ obj: [String: Any]) {
++    guard let body = try? JSONSerialization.data(withJSONObject: obj) else { return }
++    var len = UInt32(body.count).bigEndian
++    output.write(Data(bytes: &len, count: 4) + body)
++}
++
++while let header = readExact(4) {
++    let n = header.reduce(0) { ($0 << 8) | Int($1) }
++    guard n <= 1 << 20, let body = readExact(n),
++          let msg = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { exit(65) }
++    let id = msg["id"] ?? NSNull()
++    do {
++        let result = try handle(msg["method"] as? String ?? "", msg["params"] as? [String: Any] ?? [:])
++        reply(["jsonrpc": "2.0", "id": id, "result": result])
++    } catch let e as BrokerError {
++        reply(["jsonrpc": "2.0", "id": id,
++               "error": ["code": -32000, "message": e.message, "data": ["osstatus": Int(e.status)]]])
++    } catch {
++        reply(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": "\(error)"]])
++    }
++}
+diff --git a/kernel/cli.py b/kernel/cli.py
+index d8a9e7f..9969bc0 100644
+--- a/kernel/cli.py
++++ b/kernel/cli.py
+@@ -24,7 +24,6 @@ PAST = {"approve": "approved", "reject": "rejected"}
+ DEFAULT_KERNEL_DIR = Path.home() / "Library" / "Application Support" / "FACE-Kernel"
+ LATER = {
+     "wipe": "P1.6 (memory core)",
+-    "secret": "P0.4/P0.6 (Keychain broker, model gateway)",
+     "replay": "P0.12 (eval harness)",
+     "reindex": "P1.6 (memory core)",
+     "purge": "KER-052 (audit purge)",
+@@ -32,8 +31,19 @@ LATER = {
+ 
+ 
+ class Cli:
+-    def __init__(self, client: RpcClient, out: TextIO, confirm: Callable[[str], bool], as_json: bool) -> None:
++    def __init__(
++        self,
++        client: RpcClient,
++        out: TextIO,
++        confirm: Callable[[str], bool],
++        as_json: bool,
++        read_secret: Callable[[str], str] | None = None,
++    ) -> None:
+         self.c, self.out, self.confirm, self.as_json = client, out, confirm, as_json
++        # stdin only, never argv (KER-061): hidden prompt on a terminal, else one line from the pipe
++        self.read_secret = read_secret or (
++            lambda q: getpass.getpass(q) if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
++        )
+ 
+     def p(self, text: str = "") -> None:
+         print(text, file=self.out)
+@@ -222,6 +232,26 @@ class Cli:
+             self.p(f"{verb}d; nothing ran (the original call could not be restored — see `face explain`)")
+         return 0
+ 
++    async def secret(self, a: argparse.Namespace) -> int:
++        if a.sub == "list":
++            names = (await self.c.call("secret.list"))["names"]
++            self.p("\n".join(names) if names else "no secrets stored")
++            return 0
++        if not a.name:
++            self.p(f"face secret {a.sub} needs a name")
++            return 2
++        if a.sub == "delete":
++            res = await self.c.call("secret.delete", {"name": a.name})
++            self.p(f"{a.name}: {'deleted' if res['deleted'] else 'was not set'}")
++            return 0
++        value = self.read_secret(f"value for {a.name} (input hidden): ")
++        if not value:
++            self.p("nothing stored (empty input)")
++            return 1
++        await self.c.call("secret.set", {"name": a.name, "value": value})
++        self.p(f"{a.name}: stored in the Keychain")
++        return 0
++
+     async def undo(self, a: argparse.Namespace) -> int:
+         res = await self.c.call("capability.undo", {"action_id": a.action_id})
+         if res["status"] == "pending_approval":
+@@ -319,6 +349,9 @@ def parser() -> argparse.ArgumentParser:
+         c.add_argument("--as", dest="decided_by", default=getpass.getuser())
+         if name != "undo":
+             c.add_argument("--reason")
++    se = sp.add_parser("secret", help="store a key in the Keychain; the value is read from stdin, never argv")
++    se.add_argument("sub", choices=["set", "list", "delete"])
++    se.add_argument("name", nargs="?")
+     wk = sp.add_parser("what-do-you-know")
+     wk.add_argument(
+         "--vault", type=Path, default=Path(os.environ["FACE_VAULT"]) if "FACE_VAULT" in os.environ else None
+@@ -328,7 +361,12 @@ def parser() -> argparse.ArgumentParser:
+     return ap
+ 
+ 
+-async def amain(argv: list[str], out: TextIO = sys.stdout, confirm: Callable[[str], bool] | None = None) -> int:
++async def amain(
++    argv: list[str],
++    out: TextIO = sys.stdout,
++    confirm: Callable[[str], bool] | None = None,
++    read_secret: Callable[[str], str] | None = None,
++) -> int:
+     a = parser().parse_args(argv)
+     if a.cmd == "what-do-you-know":
+         return what_do_you_know(a.vault, out, a.json)
+@@ -343,7 +381,7 @@ async def amain(argv: list[str], out: TextIO = sys.stdout, confirm: Callable[[st
+         print(f"the kernel is not reachable at {run} ({e.strerror or e})", file=out)
+         return 3
+     client = RpcClient(reader, writer)
+-    cli = Cli(client, out, confirm or (lambda q: input(q).strip().lower() in ("y", "yes")), a.json)
++    cli = Cli(client, out, confirm or (lambda q: input(q).strip().lower() in ("y", "yes")), a.json, read_secret)
+     try:
+         await client.call("session.hello", {"token": token})
+         handler = {
+@@ -352,6 +390,7 @@ async def amain(argv: list[str], out: TextIO = sys.stdout, confirm: Callable[[st
+             "explain": cli.explain,
+             "approvals": cli.approvals,
+             "approve": cli.decide,
++            "secret": cli.secret,
+             "reject": cli.decide,
+             "undo": cli.undo,
+         }[a.cmd]
+diff --git a/kernel/kernel.py b/kernel/kernel.py
+index 1ae80fc..98c0007 100644
+--- a/kernel/kernel.py
++++ b/kernel/kernel.py
+@@ -1,6 +1,6 @@
+ """Kernel process core: wires policy, gate, approvals, audit, workers, sandbox and RPC (spec/02 §3).
+ 
+-Not wired yet (later work packages): supervision of children, model gateway, secrets broker, workshop.
++Not wired yet (later work packages): supervision of children, model gateway, workshop.
+ """
+ 
+ from __future__ import annotations
+@@ -30,6 +30,7 @@ from kernel.policy import Policy, load_policy
+ from kernel.policy.matchers import glob_match
+ from kernel.registry import Capability, Registry
+ from kernel.rpc import K_CORE, KUI, Connection, Method, RpcServer
++from kernel.secrets import SecretError, SecretStore, check_name, scrub
+ from kernel.workers import WorkerOutcome, run_worker
+ 
+ KERNEL_VERSION = "0.1.0"
+@@ -110,6 +111,7 @@ class Kernel:
+         run_probes: bool = True,
+         sweep_interval_s: float = 30.0,
+         verify_interval_s: float = 86400.0,
++        secret_store: SecretStore | None = None,
+     ) -> None:
+         self.paths = paths
+         self.clock = clock
+@@ -126,6 +128,7 @@ class Kernel:
+         self._ui_token: str | None = None
+         self._bg: list[asyncio.Task[None]] = []
+         self.sweep_interval_s = sweep_interval_s
++        self.secret_store = secret_store  # U12: SecurityCliStore or HelperBrokerStore — Adam's choice
+         self.verify_interval_s = verify_interval_s
+         self.rpc = RpcServer(self._methods(), ui_token=lambda: self._ui_token, on_session=self._re_present)
+ 
+@@ -277,6 +280,9 @@ class Kernel:
+             "audit.explain": Method(self._audit_explain, both),
+             "audit.verify": Method(self._audit_verify, frozenset({KUI})),
+             "kernel.status": Method(self._status, frozenset({KUI})),
++            "secret.set": Method(self._secret_set, frozenset({KUI})),
++            "secret.list": Method(self._secret_list, frozenset({KUI})),
++            "secret.delete": Method(self._secret_delete, frozenset({KUI})),
+         }
+ 
+     async def _hello(self, params: Any, conn: Any) -> dict[str, Any]:
+@@ -521,16 +527,36 @@ class Kernel:
+         self._record(
+             action_id, req, cap, decision, approval, {"status": "started"}, completion=False, supersedes=supersedes
+         )
+-        out: WorkerOutcome = await run_worker(
+-            cap,
+-            args=req["args"],
+-            face_kernel=self.paths.root,
+-            run_dir=self.paths.run_dir,
+-            work_root=self.paths.work_root,
+-            dry_run=dry,
+-            idempotency_key=req.get("idempotency_key"),
+-            python_exe=self.python_exe,
+-        )
++        names = list(cap.manifest.get("secrets", []))
++        try:
++            call_secrets = await self._fetch_secrets(names)
++        except SecretError as e:
++            out = WorkerOutcome(
++                "error",
++                token="",
++                error_code="cap.failed",
++                error_message=f"secret unavailable: {e}"[:300],
++                user_message="I can't do that: a key it needs isn't set up (face secret set).",
++            )
++        else:
++            out = await run_worker(
++                cap,
++                args=req["args"],
++                face_kernel=self.paths.root,
++                run_dir=self.paths.run_dir,
++                work_root=self.paths.work_root,
++                dry_run=dry,
++                call_secrets=call_secrets,
++                idempotency_key=req.get("idempotency_key"),
++                python_exe=self.python_exe,
++            )
++            # KER-062: a capability that echoes its key must not put it in the audit log or the reply.
++            values = list(call_secrets.values())
++            out.output = scrub(out.output, values)  # type: ignore[assignment]
++            out.receipt_data = scrub(out.receipt_data, values)  # type: ignore[assignment]
++            out.dry_run_summary = scrub(out.dry_run_summary, values)  # type: ignore[assignment]
++            out.error_message = scrub(out.error_message, values)  # type: ignore[assignment]
++            out.user_message = scrub(out.user_message, values)  # type: ignore[assignment]
+         if out.status == "ok" and out.output is not None:
+             errs = cap.output_errors(out.output)
+             if errs:
+@@ -546,7 +572,8 @@ class Kernel:
+         if out.status == "ok" and not dry and isinstance(out.receipt_data, dict):
+             receipt = self._store_receipt(cap, out)
+             result["receipt"] = receipt["id"]
+-        reasons = decision.reasons + (("output truncated at 1 MiB",) if out.truncated else ())
++        reasons = decision.reasons + tuple(f"secret {n} used" for n in names)  # the fact, never the value
++        reasons += ("output truncated at 1 MiB",) if out.truncated else ()
+         decision = Decision(**{**decision.__dict__, "reasons": reasons})
+         self._record(action_id, req, cap, decision, approval, result, completion=True, supersedes=supersedes)
+         res: dict[str, Any] = {
+@@ -583,6 +610,58 @@ class Kernel:
+         _write_private(self.paths.receipts / f"{receipt['id']}.json", canonical(receipt))
+         return receipt
+ 
++    async def _fetch_secrets(self, names: list[str]) -> dict[str, str]:
++        """Only the secrets this capability declares; a missing one fails the call (no plaintext fallback, §11)."""
++        if not names:
++            return {}
++        if self.secret_store is None:
++            raise SecretError("no Keychain broker configured")
++        out = {}
++        for n in names:
++            v = await asyncio.to_thread(self.secret_store.get, n)
++            if v is None:
++                raise SecretError(f"{n} is not set")
++            out[n] = v
++        return out
++
++    def _secrets(self) -> SecretStore:
++        if self.secret_store is None:
++            raise KernelError("kernel.unavailable", "no Keychain broker configured")
++        return self.secret_store
++
++    def _secret_event(self, event: str, name: str) -> None:
++        self.audit.append("system", {"event": event, "ts": self.clock(), "name": name})
++
++    async def _secret_set(self, params: Any, conn: Any) -> dict[str, Any]:
++        p = params if isinstance(params, dict) else {}
++        try:
++            name = check_name(p.get("name"))
++            value = p.get("value")
++            if not isinstance(value, str) or not value:
++                raise SecretError("value must be a non-empty string")
++            await asyncio.to_thread(self._secrets().set, name, value)
++        except SecretError as e:
++            raise KernelError("schema.invalid", str(e)[:300]) from e
++        self._secret_event("secret.set", name)
++        return {"name": name, "stored": True}
++
++    async def _secret_list(self, params: Any, conn: Any) -> dict[str, Any]:
++        try:
++            return {"names": await asyncio.to_thread(self._secrets().list)}
++        except SecretError as e:
++            raise KernelError("kernel.unavailable", str(e)[:300]) from e
++
++    async def _secret_delete(self, params: Any, conn: Any) -> dict[str, Any]:
++        p = params if isinstance(params, dict) else {}
++        try:
++            name = check_name(p.get("name"))
++            deleted = await asyncio.to_thread(self._secrets().delete, name)
++        except SecretError as e:
++            raise KernelError("schema.invalid", str(e)[:300]) from e
++        if deleted:
++            self._secret_event("secret.delete", name)
++        return {"name": name, "deleted": deleted}
++
+     def _load_receipt(self, receipt_id: str) -> dict[str, Any] | None:
+         try:
+             receipt = json.loads((self.paths.receipts / f"{receipt_id}.json").read_text(encoding="utf-8"))
+diff --git a/kernel/secrets/__init__.py b/kernel/secrets/__init__.py
+index cf21a5c..76d1555 100644
+--- a/kernel/secrets/__init__.py
++++ b/kernel/secrets/__init__.py
+@@ -1 +1,170 @@
+-"""secrets — see spec/. Implemented in later work packages (spec/15)."""
++"""Secrets (spec/02 §7): Keychain custody, two candidate brokers for the U12 spike.
++
++- `SecurityCliStore` — candidate A: the kernel drives `/usr/bin/security` (KER-061 fallback).
++- `HelperBrokerStore` — candidate B: a signed Swift binary (`helpers/macos/keychain-broker`) owns the items.
++
++Which one runs is Adam's decision (docs/spikes/u12-keychain-broker.md); the kernel takes either. Values never go in
++argv, env of other processes, files or the audit log; a missing secret fails the call, never falls back (§11).
++"""
++
++from __future__ import annotations
++
++import json
++import re
++import struct
++import subprocess
++import threading
++from pathlib import Path
++from typing import Protocol
++
++SERVICE_PREFIX = "ai.face.secrets."
++ACCOUNT = "face"
++NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
++SECURITY = "/usr/bin/security"
++_NOT_FOUND = 44  # `security` exit status for errSecItemNotFound
++
++
++class SecretError(Exception):
++    pass
++
++
++def check_name(name: str) -> str:
++    if not isinstance(name, str) or not NAME.match(name):
++        raise SecretError("secret name must match ^[a-z][a-z0-9_]*$")
++    return name
++
++
++class SecretStore(Protocol):
++    def get(self, name: str) -> str | None: ...
++    def set(self, name: str, value: str) -> None: ...
++    def delete(self, name: str) -> bool: ...
++    def list(self) -> list[str]: ...
++
++
++class SecurityCliStore:
++    """Candidate A. Items are created by `security`, so their ACL trusts `/usr/bin/security`: any process that may
++    exec it reads them without a prompt. core.sb and worker.sb deny that exec; other user processes are not
++    stopped. The value goes to `security -i` on stdin (never argv), which limits it to printable ASCII without
++    `"` or `\\`."""
++
++    def __init__(self, keychain: Path | None = None, *, security: str = SECURITY, timeout_s: float = 15.0) -> None:
++        self.keychain, self.security, self.timeout_s = keychain, security, timeout_s
++
++    def _kc(self) -> list[str]:
++        return [str(self.keychain)] if self.keychain else []
++
++    def _run(self, argv: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
++        return subprocess.run(
++            [self.security, *argv], input=stdin, capture_output=True, text=True, timeout=self.timeout_s, check=False
++        )
++
++    def set(self, name: str, value: str) -> None:
++        check_name(name)
++        if not value or not all(32 <= ord(c) < 127 for c in value) or '"' in value or "\\" in value:
++            raise SecretError('the security-CLI path only stores printable ASCII without " or \\ (stdin quoting)')
++        kc = f' "{self.keychain}"' if self.keychain else ""
++        cmd = f'add-generic-password -U -s "{SERVICE_PREFIX}{name}" -a "{ACCOUNT}" -w "{value}"{kc}\n'
++        p = self._run(["-i"], stdin=cmd)
++        if p.returncode != 0 or p.stderr.strip():
++            raise SecretError(f"security add-generic-password failed: {p.stderr.strip()[:200]}")
++
++    def get(self, name: str) -> str | None:
++        p = self._run(
++            ["find-generic-password", "-s", SERVICE_PREFIX + check_name(name), "-a", ACCOUNT, "-w", *self._kc()]
++        )
++        if p.returncode == _NOT_FOUND:
++            return None
++        if p.returncode != 0:
++            raise SecretError(f"security find-generic-password failed ({p.returncode}): {p.stderr.strip()[:200]}")
++        return p.stdout.removesuffix("\n")
++
++    def delete(self, name: str) -> bool:
++        p = self._run(["delete-generic-password", "-s", SERVICE_PREFIX + check_name(name), "-a", ACCOUNT, *self._kc()])
++        if p.returncode == _NOT_FOUND:
++            return False
++        if p.returncode != 0:
++            raise SecretError(f"security delete-generic-password failed: {p.stderr.strip()[:200]}")
++        return True
++
++    def list(self) -> list[str]:
++        p = self._run(["dump-keychain", *self._kc()])  # attributes only; no -d, so no secret data
++        if p.returncode != 0:
++            raise SecretError(f"security dump-keychain failed: {p.stderr.strip()[:200]}")
++        found = re.findall(r'"svce"<blob>="' + re.escape(SERVICE_PREFIX) + r'([a-z][a-z0-9_]*)"', p.stdout)
++        return sorted(set(found))
++
++
++class HelperBrokerStore:
++    """Candidate B. A long-lived `face-keychain-broker` child; framed JSON-RPC over its stdin/stdout."""
++
++    def __init__(self, binary: Path, keychain: Path | None = None, *, timeout_s: float = 15.0) -> None:
++        self.binary, self.keychain, self.timeout_s = binary, keychain, timeout_s
++        self._proc: subprocess.Popen[bytes] | None = None
++        self._lock = threading.Lock()
++        self._ids = 0
++
++    def _start(self) -> subprocess.Popen[bytes]:
++        if self._proc is None or self._proc.poll() is not None:
++            argv = [str(self.binary)] + (["--keychain", str(self.keychain)] if self.keychain else [])
++            self._proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={})
++        return self._proc
++
++    def call(self, method: str, params: dict | None = None) -> dict:
++        with self._lock:
++            proc = self._start()
++            assert proc.stdin and proc.stdout
++            self._ids += 1
++            body = json.dumps({"jsonrpc": "2.0", "id": self._ids, "method": method, "params": params or {}}).encode()
++            proc.stdin.write(struct.pack(">I", len(body)) + body)
++            proc.stdin.flush()
++            header = proc.stdout.read(4)
++            if len(header) != 4:
++                self.close()
++                raise SecretError("keychain broker exited")
++            msg = json.loads(proc.stdout.read(struct.unpack(">I", header)[0]))
++        if "error" in msg:
++            raise SecretError(
++                f"{msg['error']['message']} (OSStatus {(msg['error'].get('data') or {}).get('osstatus')})"
++            )
++        return msg["result"]
++
++    def get(self, name: str) -> str | None:
++        res = self.call("secret.get", {"name": check_name(name)})
++        return res["value"] if res["found"] else None
++
++    def set(self, name: str, value: str) -> None:
++        if not value:
++            raise SecretError("empty secret")
++        self.call("secret.set", {"name": check_name(name), "value": value})
++
++    def delete(self, name: str) -> bool:
++        return bool(self.call("secret.delete", {"name": check_name(name)})["deleted"])
++
++    def list(self) -> list[str]:
++        return list(self.call("secret.list")["names"])
++
++    def close(self) -> None:
++        if self._proc is not None:
++            if self._proc.stdin:
++                self._proc.stdin.close()
++            try:
++                self._proc.wait(timeout=5)
++            except subprocess.TimeoutExpired:
++                self._proc.kill()
++            self._proc = None
++
++
++def scrub(obj: object, values: list[str]) -> object:
++    """KER-062: replace any known secret value inside strings with `[secret]` before it reaches the audit log."""
++    vals = [v for v in values if len(v) >= 8]
++    if not vals:
++        return obj
++    if isinstance(obj, str):
++        for v in vals:
++            obj = obj.replace(v, "[secret]")
++        return obj
++    if isinstance(obj, list):
++        return [scrub(x, vals) for x in obj]
++    if isinstance(obj, dict):
++        return {k: scrub(v, vals) for k, v in obj.items()}
++    return obj
+diff --git a/tests/fixtures/capabilities/builtin/notes.fixture_secret/capability.toml b/tests/fixtures/capabilities/builtin/notes.fixture_secret/capability.toml
+new file mode 100644
+index 0000000..060162c
+--- /dev/null
++++ b/tests/fixtures/capabilities/builtin/notes.fixture_secret/capability.toml
+@@ -0,0 +1,12 @@
++schema_version = 1
++id = "notes.fixture_secret"
++version = "1.0.0"
++summary = "Synthetic test capability notes.fixture_secret"
++origin = "builtin"
++risk = "T0"
++reversible = true
++supports_dry_run = false
++permissions = []
++network = []
++secrets = ["fixture_token"]
++output_sensitivity = "personal"
+diff --git a/tests/fixtures/capabilities/builtin/notes.fixture_secret/run.py b/tests/fixtures/capabilities/builtin/notes.fixture_secret/run.py
+new file mode 100644
+index 0000000..247c5e8
+--- /dev/null
++++ b/tests/fixtures/capabilities/builtin/notes.fixture_secret/run.py
+@@ -0,0 +1,6 @@
++async def run(ctx, args):
++    token = ctx.secrets.get("fixture_token")
++    out = {"has_token": token is not None, "length": len(token or ""), "other_secrets": sorted(ctx.secrets)}
++    if args.get("echo"):
++        out["leak"] = f"token={token}"  # a buggy capability; the kernel must scrub this before audit
++    return out
+diff --git a/tests/fixtures/capabilities/builtin/notes.fixture_secret/schema/input.json b/tests/fixtures/capabilities/builtin/notes.fixture_secret/schema/input.json
+new file mode 100644
+index 0000000..996ace0
+--- /dev/null
++++ b/tests/fixtures/capabilities/builtin/notes.fixture_secret/schema/input.json
+@@ -0,0 +1 @@
++{"type":"object","properties":{"echo":{"type":"boolean"}}}
+diff --git a/tests/fixtures/capabilities/builtin/notes.fixture_secret/schema/output.json b/tests/fixtures/capabilities/builtin/notes.fixture_secret/schema/output.json
+new file mode 100644
+index 0000000..7edc429
+--- /dev/null
++++ b/tests/fixtures/capabilities/builtin/notes.fixture_secret/schema/output.json
+@@ -0,0 +1 @@
++{"type": "object"}
+diff --git a/tests/kernel/test_secrets.py b/tests/kernel/test_secrets.py
+new file mode 100644
+index 0000000..af228c6
+--- /dev/null
++++ b/tests/kernel/test_secrets.py
+@@ -0,0 +1,185 @@
++"""P0.4 / U12: both Keychain candidates against a throwaway keychain, and the kernel's secret custody."""
++
++from __future__ import annotations
++
++import asyncio
++import io
++import re
++import shutil
++import sqlite3
++import subprocess
++from pathlib import Path
++
++import pytest
++
++from kernel import secrets as ks
++from kernel.cli import amain
++from kernel.rpc import RpcClientError
++from tests.kernel.helpers import booted, needs_sandbox, short_tmp
++
++BROKER_PKG = Path(__file__).resolve().parents[2] / "helpers" / "macos" / "keychain-broker"
++CANARY = "FAKE-canary-token-0123456789"
++needs_keychain = pytest.mark.skipif(not Path(ks.SECURITY).exists(), reason="needs macOS /usr/bin/security")
++needs_swift = pytest.mark.skipif(shutil.which("swift") is None, reason="needs the Swift toolchain")
++
++
++@pytest.fixture
++def keychain():
++    d = short_tmp()
++    kc = (d / "t.keychain-db").resolve()
++    for argv in (
++        ["create-keychain", "-p", "t", str(kc)],
++        ["unlock-keychain", "-p", "t", str(kc)],
++        ["set-keychain-settings", str(kc)],
++    ):
++        subprocess.run([ks.SECURITY, *argv], check=True, capture_output=True)
++    yield kc
++    subprocess.run([ks.SECURITY, "delete-keychain", str(kc)], capture_output=True)
++    shutil.rmtree(d, ignore_errors=True)
++
++
++@pytest.fixture(scope="module")
++def broker() -> Path:
++    subprocess.run(["swift", "build", "--package-path", str(BROKER_PKG)], check=True, capture_output=True, timeout=600)
++    out = subprocess.run(
++        ["swift", "build", "--package-path", str(BROKER_PKG), "--show-bin-path"],
++        check=True,
++        capture_output=True,
++        text=True,
++    )
++    return Path(out.stdout.strip()) / "face-keychain-broker"
++
++
++def trusted_apps(kc: Path, name: str) -> str:
++    dump = subprocess.run([ks.SECURITY, "dump-keychain", "-a", str(kc)], capture_output=True, text=True).stdout
++    item = dump.split(f'"svce"<blob>="{ks.SERVICE_PREFIX}{name}"', 1)[1].split("keychain:", 1)[0]
++    return next(e for e in re.split(r"entry \d+:", item) if "decrypt" in e)  # the ACL entry that may read it
++
++
++def roundtrip(store: ks.SecretStore) -> None:
++    assert store.get("u12_test") is None
++    store.set("u12_test", CANARY)
++    assert store.get("u12_test") == CANARY
++    store.set("u12_test", CANARY + "x")  # update in place
++    assert store.get("u12_test") == CANARY + "x"
++    assert "u12_test" in store.list()
++    assert store.delete("u12_test") is True and store.delete("u12_test") is False
++    assert store.get("u12_test") is None
++    with pytest.raises(ks.SecretError):
++        store.set("Bad-Name", CANARY)
++
++
++@needs_keychain
++def test_candidate_a_security_cli_roundtrip_value_never_in_argv(keychain, monkeypatch):
++    seen: list[list[str]] = []
++    real = subprocess.run
++
++    def spy(argv, *a, **kw):
++        seen.append(list(argv))
++        return real(argv, *a, **kw)
++
++    monkeypatch.setattr(ks.subprocess, "run", spy)
++    store = ks.SecurityCliStore(keychain)
++    roundtrip(store)
++    assert seen and not any(CANARY in arg for argv in seen for arg in argv)
++    store.set("acl_probe", CANARY)
++    assert "/usr/bin/security" in trusted_apps(keychain, "acl_probe")  # finding 1: anyone running security
++    with pytest.raises(ks.SecretError):
++        store.set("quoted", 'has"quote')
++
++
++@needs_keychain
++@needs_swift
++def test_candidate_b_swift_broker_roundtrip_and_self_only_acl(keychain, broker):
++    store = ks.HelperBrokerStore(broker, keychain)
++    try:
++        roundtrip(store)
++        store.set("acl_probe", 'any "value" ✓')
++        assert store.get("acl_probe") == 'any "value" ✓'
++        apps = trusted_apps(keychain, "acl_probe")
++        assert "face-keychain-broker" in apps and "/usr/bin/security" not in apps
++        ks.SecurityCliStore(keychain).set("cli_item", CANARY)
++        with pytest.raises(ks.SecretError):  # the broker may not read an item it does not own; no prompt
++            store.get("cli_item")
++        assert store.call("broker.probe_data_protection")["add_status"] == -34018  # finding 4
++    finally:
++        store.close()
++
++
++def test_scrub_replaces_known_values_only():
++    out = ks.scrub({"a": f"x {CANARY} y", "b": [CANARY], "c": 3, "d": "short"}, [CANARY, "short"])
++    assert out == {"a": "x [secret] y", "b": ["[secret]"], "c": 3, "d": "short"}  # < 8 chars: not scrubbed
++
++
++# --- kernel custody ----------------------------------------------------------------------------------------------
++
++
++class DictStore:
++    def __init__(self) -> None:
++        self.d: dict[str, str] = {}
++        self.gets: list[str] = []
++
++    def get(self, name: str) -> str | None:
++        self.gets.append(name)
++        return self.d.get(name)
++
++    def set(self, name: str, value: str) -> None:
++        self.d[ks.check_name(name)] = value
++
++    def delete(self, name: str) -> bool:
++        return self.d.pop(name, None) is not None
++
++    def list(self) -> list[str]:
++        return sorted(self.d)
++
++
++@needs_sandbox
++def test_kernel_injects_only_declared_secret_and_scrubs_it():
++    store = DictStore()
++    store.d["unrelated_key"] = "FAKE-unrelated-9999999999"
++
++    async def body():
++        async with booted(secret_store=store) as b:
++            res = await b.execute("notes.fixture_secret", {})
++            assert res["status"] == "error" and res["error"]["code"] == "cap.failed"  # not set: fail closed
++
++            out = io.StringIO()
++            code = await amain(
++                ["--kernel-dir", str(b.paths.root), "secret", "set", "fixture_token"], out, read_secret=lambda q: CANARY
++            )
++            assert code == 0 and CANARY not in out.getvalue()
++            res = await b.execute("notes.fixture_secret", {"echo": True})
++            assert res["status"] == "ok"
++            assert res["output"]["other_secrets"] == ["fixture_token"]  # never unrelated_key
++            assert res["output"]["length"] == len(CANARY)
++            assert res["output"]["leak"] == "token=[secret]"
++            rec = b.kernel.audit.get(res["action_id"])[-1].record
++            assert "secret fixture_token used" in rec["policy"]["reasons"]
++            assert "unrelated_key" not in store.gets
++
++            names = (await b.ui.call("secret.list"))["names"]
++            assert names == ["fixture_token", "unrelated_key"]
++            with pytest.raises(RpcClientError) as e:
++                await b.core.call("secret.set", {"name": "x", "value": CANARY})
++            assert e.value.code == "policy.denied"  # KUI only
++            events = [r.record for r in b.kernel.audit.rows("system") if r.record["event"] == "secret.set"]
++            assert events == [{"event": "secret.set", "ts": events[0]["ts"], "name": "fixture_token"}]
++            con = sqlite3.connect(b.paths.audit_db)
++            dump = "\n".join(con.iterdump())
++            con.close()
++            assert CANARY not in dump
++
++    asyncio.run(body())
++
++
++@needs_sandbox
++def test_no_broker_configured_fails_closed():
++    async def body():
++        async with booted() as b:
++            res = await b.execute("notes.fixture_secret", {})
++            assert res["error"]["code"] == "cap.failed"
++            with pytest.raises(RpcClientError) as e:
++                await b.ui.call("secret.list")
++            assert e.value.code == "kernel.unavailable"
++
++    asyncio.run(body())
+diff --git a/tools/spikes/u12_measure.py b/tools/spikes/u12_measure.py
+new file mode 100644
+index 0000000..090f663
+--- /dev/null
++++ b/tools/spikes/u12_measure.py
+@@ -0,0 +1,160 @@
++"""U12 spike measurements: security-CLI path (A) vs signed Swift broker (B). Synthetic canary values only.
++
++    python tools/spikes/u12_measure.py [--out results.json] [--rounds 20] [--prompt-probe]
++
++Uses a throwaway keychain under /tmp unless --default-keychain is given (then it writes and deletes items named
++ai.face.secrets.u12_probe_* in your default keychain). --prompt-probe tries a cross-binary read that may put a
++Keychain dialog on screen; it is killed after 8 s and counted as "blocked (prompt or hang)".
++"""
++
++from __future__ import annotations
++
++import argparse
++import json
++import platform
++import re
++import shutil
++import statistics
++import subprocess
++import sys
++import tempfile
++import time
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[2]
++sys.path.insert(0, str(ROOT))
++
++from kernel.secrets import ACCOUNT, SERVICE_PREFIX, HelperBrokerStore, SecurityCliStore  # noqa: E402
++
++BROKER_PKG = ROOT / "helpers" / "macos" / "keychain-broker"
++CANARY = "FAKE-u12-canary-0123456789abcdef"
++
++
++def sh(*argv: str, timeout: float = 30, **kw) -> subprocess.CompletedProcess[str]:
++    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False, **kw)
++
++
++def build(config: str) -> Path:
++    sh("swift", "build", "-c", config, "--package-path", str(BROKER_PKG), timeout=600).check_returncode()
++    out = sh("swift", "build", "-c", config, "--package-path", str(BROKER_PKG), "--show-bin-path").stdout.strip()
++    return Path(out) / "face-keychain-broker"
++
++
++def timed(fn, rounds: int) -> dict:
++    samples = []
++    for _ in range(rounds):
++        t = time.perf_counter()
++        fn()
++        samples.append((time.perf_counter() - t) * 1000)
++    samples.sort()
++    return {
++        "median_ms": round(statistics.median(samples), 2),
++        "p95_ms": round(samples[int(0.95 * (len(samples) - 1))], 2),
++    }
++
++
++def acl_apps(keychain: Path | None, name: str) -> list[str]:
++    """Apps trusted by the item's ACL entry that authorizes `decrypt` (i.e. reading the secret)."""
++    dump = sh("security", "dump-keychain", "-a", *([str(keychain)] if keychain else [])).stdout
++    parts = dump.split(f'"svce"<blob>="{SERVICE_PREFIX}{name}"', 1)
++    if len(parts) < 2:
++        return []
++    entries = re.split(r"entry \d+:", parts[1].split("keychain:", 1)[0])
++    decrypt = next((e for e in entries if "decrypt" in e), "")
++    return re.findall(r"^\s+\d+: (.+)$", decrypt, flags=re.M)
++
++
++def cross_read(argv: list[str], timeout: float = 8) -> str:
++    try:
++        p = sh(*argv, timeout=timeout)
++    except subprocess.TimeoutExpired:
++        return f"blocked (prompt or hang; killed after {timeout:.0f}s)"
++    return "read the value" if CANARY in p.stdout else f"refused (exit {p.returncode}: {p.stderr.strip()[:120]})"
++
++
++def main() -> None:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--out", type=Path)
++    ap.add_argument("--rounds", type=int, default=20)
++    ap.add_argument("--default-keychain", action="store_true")
++    ap.add_argument("--prompt-probe", action="store_true")
++    a = ap.parse_args()
++
++    tmp = Path(tempfile.mkdtemp(prefix="u12-", dir="/tmp")).resolve()
++    keychain = None if a.default_keychain else tmp / "u12.keychain-db"
++    if keychain:
++        sh("security", "create-keychain", "-p", "u12-spike", str(keychain)).check_returncode()
++        sh("security", "unlock-keychain", "-p", "u12-spike", str(keychain)).check_returncode()
++        sh("security", "set-keychain-settings", str(keychain)).check_returncode()  # no auto-lock
++    debug_bin, release_bin = build("debug"), build("release")
++    r: dict = {
++        "macos": platform.mac_ver()[0],
++        "machine": platform.machine(),
++        "keychain": str(keychain) if keychain else "default",
++        "broker_signature": sh("codesign", "-dvv", str(debug_bin)).stderr.strip().splitlines()[1:4],
++        "broker_designated_requirement": sh("codesign", "-dr", "-", str(debug_bin)).stdout.strip(),
++    }
++    a_store, b_store = SecurityCliStore(keychain), HelperBrokerStore(debug_bin, keychain)
++    try:
++        # latency
++        for label, st, name in (("A_security_cli", a_store, "u12_probe_a"), ("B_swift_broker", b_store, "u12_probe_b")):
++            st.set(name, CANARY)
++            r[label] = {
++                "set": timed(lambda st=st, name=name: st.set(name, CANARY), a.rounds),
++                "get": timed(lambda st=st, name=name: st.get(name), a.rounds),
++                "acl_trusted_apps": acl_apps(keychain, name),
++            }
++        b_store.close()
++        cold = HelperBrokerStore(debug_bin, keychain)
++        r["B_swift_broker"]["first_get_including_spawn"] = timed(lambda: cold.get("u12_probe_b"), 1)
++        cold.close()
++        # who else can read? (an arbitrary user process == anything that can exec /usr/bin/security)
++        kc = [str(keychain)] if keychain else []
++        r["A_item_read_by_unrelated_process"] = cross_read(
++            [
++                sys.executable,
++                "-c",
++                "import subprocess,sys; subprocess.run(sys.argv[1:])",
++                "/usr/bin/security",
++                "find-generic-password",
++                "-s",
++                SERVICE_PREFIX + "u12_probe_a",
++                "-a",
++                ACCOUNT,
++                "-w",
++                *kc,
++            ]
++        )
++        b_other = HelperBrokerStore(release_bin, keychain)
++        try:
++            b_other.get("u12_probe_b")
++            r["B_item_read_after_rebuild"] = "read the value"
++        except Exception as e:
++            r["B_item_read_after_rebuild"] = f"refused ({e})"
++        b_other.close()
++        if a.prompt_probe:
++            r["B_item_read_via_security_cli"] = cross_read(
++                ["security", "find-generic-password", "-s", SERVICE_PREFIX + "u12_probe_b", "-a", ACCOUNT, "-w", *kc]
++            )
++        dp = HelperBrokerStore(debug_bin, keychain)
++        r["B_data_protection_keychain_probe"] = dp.call("broker.probe_data_protection")
++        dp.close()
++    finally:
++        cleanup = HelperBrokerStore(debug_bin, keychain)
++        for st, name in ((a_store, "u12_probe_a"), (cleanup, "u12_probe_b")):
++            try:
++                st.delete(name)
++            except Exception:
++                pass
++        cleanup.close()
++        if keychain:
++            sh("security", "delete-keychain", str(keychain))
++        shutil.rmtree(tmp, ignore_errors=True)
++    text = json.dumps(r, indent=2)
++    print(text)
++    if a.out:
++        a.out.write_text(text + "\n")
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.50.1 (Apple Git-155)
+
