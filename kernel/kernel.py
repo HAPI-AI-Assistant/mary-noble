@@ -508,6 +508,9 @@ class Kernel:
                     "deny", "none_denied", error_code="kernel.safe_mode", reasons=tuple(self.safe_mode_reasons)[:5]
                 ),
             )
+        probe = None
+        if cap is not None and cap.function == "run" and not req.get("dry_run"):
+            probe = await self._escalation_probe(cap, req)
         decision = decide(
             req,
             cap,
@@ -516,6 +519,7 @@ class Kernel:
             self.limiter,
             now=self.clock(),
             so_uses=self.audit.standing_order_uses,
+            probe=probe,
         )
         if decision.outcome == "deny" or cap is None:
             return self._deny(action_id, req, cap, decision)
@@ -694,6 +698,62 @@ class Kernel:
         if isinstance(key, str) and key and not dry:
             self._idempotency_store(cap.id, key, action_id, res)
         return self._result(res)
+
+    async def _escalation_probe(self, cap: Capability, req: dict[str, Any]) -> dict[str, Any] | None:
+        """DAT-111 / CAP-T08: run the manifest-declared pre-flight read and hand the result to the gate.
+
+        The probe is kernel-side (never worker-side) so args cannot talk their way out of an upgrade.
+        Every attempt is audited as a service_call; a failed probe returns a sentinel the gate treats
+        as "escalate" (fail closed).
+        """
+        spec = cap.manifest.get("escalation_probe") or {}
+        if not spec:
+            return None
+        args = req.get("args") or {}
+        eid = args.get(spec.get("id_arg", "id"))
+        if not isinstance(eid, str) or not eid:
+            return None
+        if self.helper is None or not self.helper.alive or self.helper_error:
+            self.audit.append(
+                "service_call",
+                {
+                    "ts": self.clock(),
+                    "capability": cap.id,
+                    "service": spec.get("service"),
+                    "granted": False,
+                    "reason": "escalation probe: helper unavailable",
+                },
+            )
+            return {"_probe_error": "helper unavailable"}
+        payload = {"kind": spec.get("kind"), "id": eid}
+        try:
+            res = await self.helper.call(str(spec.get("service")), payload)
+        except Exception as e:
+            self.audit.append(
+                "service_call",
+                {
+                    "ts": self.clock(),
+                    "capability": cap.id,
+                    "service": spec.get("service"),
+                    "granted": False,
+                    "reason": f"escalation probe failed: {type(e).__name__}"[:200],
+                },
+            )
+            return {"_probe_error": type(e).__name__}
+        event = res.get("event") if isinstance(res, dict) else None
+        self.audit.append(
+            "service_call",
+            {
+                "ts": self.clock(),
+                "capability": cap.id,
+                "service": spec.get("service"),
+                "granted": True,
+                "probe": True,
+                "result_field": spec.get("result_field"),
+                "result_value": (event or {}).get(spec.get("result_field")),
+            },
+        )
+        return event if isinstance(event, dict) else {"_probe_error": "malformed probe response"}
 
     def _service_handler(self, cap: Capability) -> Any:
         """CAP-011a: mediate worker host-service requests. Only manifest-declared services are served;

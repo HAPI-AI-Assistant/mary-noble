@@ -61,7 +61,7 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 | # | What | Why | Where |
 |---|---|---|---|
 | E1 | `egress.route[].cost_per_mtok` field added to PolicyFile schema | budget enforcement needs per-model cost (02 §8) | 01 §8 |
-| E2 | `tier_upgrades` rule in CapabilityManifest (e.g. cancel-with-invitees ⇒ T2) | per-call tier upgrade mechanism (07 §4.3) | 01 §5 |
+| E2 | ~~`tier_upgrades` rule~~ → DECIDED 2026-12-10: `escalation_probe` in CapabilityManifest (DAT-111) — kernel-side pre-flight `eventkit.read kind=event`, `has_invitees` ⇒ T2 | per-call tier upgrade mechanism (07 §4.3) | 01 §5 |
 | E3 | x-redact convention documented in capability input-schema conventions | secret-shaped args (01 §17 U16) | 07 |
 | E4 | `egress.route` `local_vision` entry (vision-capable Ollama model, `max_sensitivity=personal`) | DJ Mood Reader (17 §3.4) — today's `local` route is text-only | 01 §8 |
 | E5 | `senses.s2_purposes` policy key (array, default `[]`; widening = T3) and `music` domain | purpose-scoped S2 lease (05 SEN-013, 17 §3.1) | 01 §8 |

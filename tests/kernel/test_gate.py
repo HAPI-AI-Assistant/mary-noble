@@ -222,3 +222,24 @@ def test_cap_t09_shell_hud_quit_never_uses_standing_order(policy):
     args = {"action": "quit", "reason": "test"}
     assert d(reg, policy, "shell.hud", args, [o]).outcome == "ask"
     assert d(reg, policy, "shell.hud", {**args, "action": "exit_app"}, [o]).outcome == "ask"
+
+
+def test_cap_t08_cancel_with_invitees_escalates_to_t2(policy):
+    """CAP-T08 / DAT-111: the kernel-side probe result upgrades T1→T2; args and standing orders can't bypass it."""
+    from kernel.gate import decide as _decide
+
+    reg = Registry.load(Path(__file__).resolve().parents[2] / "capabilities")
+    cap = reg.get("calendar.cancel_event")
+    assert cap is not None and cap.manifest.get("escalation_probe", {}).get("to_tier") == "T2"
+    args = {"id": "EK-FAKE-1-x"}
+    o = order(["calendar.cancel_event"], constraints=[{"pointer": "/id", "op": "prefix", "value": "EK-FAKE"}])
+
+    def run(probe=None):
+        return _decide(req("calendar.cancel_event", args), cap, policy, [o], RateLimiter(), now=NOW, probe=probe)
+
+    assert run().outcome == "auto", "T1 standing order auto-runs a plain cancel"
+    invited = run(probe={"has_invitees": True})
+    assert invited.outcome == "ask" and invited.effective_risk == "T2"
+    assert any("escalation probe" in r for r in invited.reasons)
+    assert run(probe={"has_invitees": False}).outcome == "auto"
+    assert run(probe={"_probe_error": "HelperUnavailable"}).outcome == "ask", "failed probe fails closed"

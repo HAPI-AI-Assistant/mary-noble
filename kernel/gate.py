@@ -105,6 +105,7 @@ def decide(
     *,
     now: str,
     so_uses: Callable[[str], int] = lambda _so: 0,
+    probe: dict[str, Any] | None = None,
 ) -> Decision:
     # Step 1: capability exists and is active; domain enabled; risk <= domain.max_tier.
     if cap is None:
@@ -129,6 +130,18 @@ def decide(
     eff = cap.risk
     if probation:
         eff = ("T0", "T1", "T2")[min(tier_rank(cap.risk) + 1, 2)]
+    # DAT-111 / CAP-T08: a manifest-declared escalation probe can raise the effective tier
+    # (e.g. cancel of an event that has invitees ⇒ T2). A failed probe escalates too (fail closed).
+    probe_reason = ""
+    pspec = cap.manifest.get("escalation_probe") or {}
+    if probe is not None and pspec:
+        field = pspec.get("result_field")
+        want = pspec.get("equals", True)
+        matched = "_probe_error" in probe or (field is not None and probe.get(field) == want)
+        target = pspec.get("to_tier", "T3")
+        if matched and tier_rank(target) > tier_rank(eff):
+            probe_reason = f"escalation probe: {field or 'probe failed'} ⇒ {target}"
+            eff = target
     taint = is_tainted(req)
     base = {"risk": cap.risk, "effective_risk": eff, "taint": taint, "probation": probation}
 
@@ -181,19 +194,27 @@ def decide(
         return Decision("ask", "human", reasons=("capability in probation: always asks",), **base)
 
     # Steps 8-9: T1.
+    extra = (probe_reason,) if probe_reason else ()
     if eff == "T1":
         # `T1 = "auto"` has no ActionRecord approval mode to record it under (01 §6), so it is treated as
         # "standing_order": auto only with a matching order, else ask. Logged as a spec conflict.
         if order is not None:
-            return Decision("auto", "standing_order", standing_order=order["id"], reasons=("standing order",), **base)
-        return Decision("ask", "human", reasons=("no matching standing order",), **base)
+            return Decision(
+                "auto", "standing_order", standing_order=order["id"], reasons=(*extra, "standing order"), **base
+            )
+        return Decision("ask", "human", reasons=(*extra, "no matching standing order"), **base)
 
     # Steps 10-11: T2.
     if order is not None and order["scope"]["tier_max"] == "T2":
         return Decision(
-            "auto", "standing_order", standing_order=order["id"], high_attention=True, reasons=("T2 order",), **base
+            "auto",
+            "standing_order",
+            standing_order=order["id"],
+            high_attention=True,
+            reasons=(*extra, "T2 order"),
+            **base,
         )
-    return Decision("ask", "human", reasons=("T2 always asks without a narrow T2 standing order",), **base)
+    return Decision("ask", "human", reasons=(*extra, "T2 always asks without a narrow T2 standing order"), **base)
 
 
 def standing_order_errors(order: dict[str, Any], registry: Registry, *, now: str) -> list[str]:

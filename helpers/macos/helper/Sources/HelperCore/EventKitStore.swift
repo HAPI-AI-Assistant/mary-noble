@@ -70,6 +70,12 @@ func iso(_ d: Date?) -> Any {
     return f.string(from: d)
 }
 
+func eventJSON(_ ev: EKEvent) -> [String: Any] {
+    ["id": ev.eventIdentifier ?? "", "calendar": ev.calendar.title, "title": ev.title ?? "",
+     "start": iso(ev.startDate), "end": iso(ev.endDate), "all_day": ev.isAllDay,
+     "location": ev.location ?? NSNull(), "has_invitees": !(ev.attendees ?? []).isEmpty]
+}
+
 /// Real EventKit. Every call checks the TCC grant first and fails `tcc.denied` without it (spec/05 §6).
 public final class EventKitStore: CalendarStore {
     let store = EKEventStore()
@@ -104,11 +110,14 @@ public final class EventKitStore: CalendarStore {
                   e.timeIntervalSince(s) <= 366 * 86400
             else { throw HelperError("schema.invalid", "start/end must be ISO-8601, end after start, ≤ 1 year") }
             let pred = store.predicateForEvents(withStart: s, end: e, calendars: nil)
-            return ["events": store.events(matching: pred).map { ev -> [String: Any] in
-                ["id": ev.eventIdentifier ?? "", "calendar": ev.calendar.title, "title": ev.title ?? "",
-                 "start": iso(ev.startDate), "end": iso(ev.endDate), "all_day": ev.isAllDay,
-                 "location": ev.location ?? NSNull(), "has_invitees": !(ev.attendees ?? []).isEmpty]
-            }]
+            return ["events": store.events(matching: pred).map(eventJSON)]
+        case "event":
+            // DAT-111: single-event read for the kernel's escalation probe (CAP-T08).
+            try require(.event)
+            guard let id = p["id"] as? String, !id.isEmpty, id.count <= 512,
+                  let ev = store.event(withIdentifier: id)
+            else { throw HelperError("cap.failed", "no such event") }
+            return ["event": eventJSON(ev)]
         case "reminders":
             try require(.reminder)
             let pred = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)

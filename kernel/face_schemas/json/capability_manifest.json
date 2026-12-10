@@ -131,6 +131,40 @@
       "type": "boolean",
       "default": false
     },
+    "escalation_probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "service",
+        "kind",
+        "id_arg",
+        "result_field",
+        "to_tier"
+      ],
+      "properties": {
+        "service": {
+          "enum": [
+            "eventkit.read"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "id_arg": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "result_field": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "equals": {},
+        "to_tier": {
+          "$ref": "common.json#/$defs/CapTier"
+        }
+      }
+    },
     "output_sensitivity": {
       "enum": [
         "personal",

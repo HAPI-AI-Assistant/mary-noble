@@ -17,3 +17,12 @@ timeout_s = 15
 [rate_limit]
 max = 5
 per_s = 60
+
+# CAP-T08 / DAT-111: invitees live on the event, not in args — the kernel probes
+# eventkit.read kind=event before the gate; has_invitees ⇒ effective tier T2.
+[escalation_probe]
+service = "eventkit.read"
+kind = "event"
+id_arg = "id"
+result_field = "has_invitees"
+to_tier = "T2"
