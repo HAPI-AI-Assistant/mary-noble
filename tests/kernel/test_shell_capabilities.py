@@ -25,6 +25,7 @@ def test_cap_t01_builtin_manifests_validate_and_tests_exist():
         "calendar.create_event",
         "calendar.list_events",
         "calendar.move_event",
+        "calendar.cancel_event",
     }
     for cap in reg.all():
         assert (cap.root / "tests").is_dir(), f"{cap.id}: builtin capability tests missing (CAP-T01)"
