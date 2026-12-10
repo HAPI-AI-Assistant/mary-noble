@@ -1,7 +1,7 @@
 schema_version = 1
 id = "shell.panel"
 version = "1.0.0"
-summary = "Open, navigate, focus, resize-mode, list, close, or set opacity of web panels. Docked panels fade to 10% by default; use set_opacity to raise a panel whose content deserves attention, or lower it back."
+summary = "Open, navigate, focus, resize-mode, list, close, or set opacity of web panels. Docked panels fade to 10%; set_opacity overrides."
 origin = "builtin"
 risk = "T1"
 reversible = true
