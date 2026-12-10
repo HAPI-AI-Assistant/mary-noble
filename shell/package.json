@@ -2,7 +2,7 @@
   "name": "mary-noble-shell",
   "productName": "FACE HUD",
   "version": "0.10.0",
-  "description": "Mary Noble FACE shell \u2014 Electron HUD on the authenticated core bus",
+  "description": "Mary Noble FACE shell — Electron HUD on the authenticated core bus",
   "main": "main.js",
   "scripts": {
     "start": "env -u ELECTRON_RUN_AS_NODE electron .",
@@ -11,7 +11,7 @@
     "postinstall": "node sync-three.mjs"
   },
   "devDependencies": {
-    "electron": "42.11.16"
+    "electron": "github:castlabs/electron-releases#v42.11.18+wvcus"
   },
   "build": {
     "appId": "ai.face.hud",

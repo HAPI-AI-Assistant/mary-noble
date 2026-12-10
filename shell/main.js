@@ -861,6 +861,20 @@ app.on("second-instance", () => {
 
 app.whenReady().then(async () => {
   if (!gotLock) return;
+  // ECS (castlabs fork): install/verify the Widevine CDM before any webview panel
+  // can ask for EME — required for DRM playback (Spotify). Degrades gracefully on
+  // stock Electron where the components API does not exist.
+  try {
+    const { components } = require("electron");
+    if (components?.whenReady) {
+      await components.whenReady();
+      console.log("[widevine] components ready:", JSON.stringify(components.status?.() || {}));
+    } else {
+      console.warn("[widevine] components API missing — stock electron, no DRM playback");
+    }
+  } catch (err) {
+    console.warn("[widevine] init failed, continuing without DRM:", err.message);
+  }
   // P0.10 is typed-chat only: mic capture is deliberately disabled in the renderer,
   // so the shell must not prompt for or implicitly grant media permissions.
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(false));
