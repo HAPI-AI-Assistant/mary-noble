@@ -2,6 +2,8 @@
 
 Status: **Draft v0.1** · 2026-12-07 · Owner: Adam Gy. Nemes · Requirement prefix: `AWP`
 SPEC trace: §6 (senses), §6.1, §9, §10 · Added after Gate 1 as a post-hoc feature spec; **not yet reviewed by Adam**
+
+> Implementation reality (P1.3, 2026-12-10): the merged shell ships a **v1 geometry-first subset** — `shell/placement.py` as a shell-spawned child, polling the control API, focus-aware free-rect solver, overlap-triggered rearrange, edge-dock/undock, stability-confirmed manual-placement detection, per-move decision log. NOT yet implemented from this spec: Brave-tab/focus/space **triggers** with debounce (AWP-001), content-aware mode (AWP-011), `layout.arrange` capability + layout_decision audit (AWP-050/060), tray pin/release indicators (AWP-041/042), staggered-motion polish (AWP-030). Those remain follow-up; this spec stays the target.
 Depends on: [09](./09-shell-ui.md) (avatar window), [05](./05-senses.md) (S0, helper, denylist, SEN-013 lease pattern), [07](./07-capabilities.md) (manifest, undo), [01](./01-data-model.md) (policy, audit), [14](./14-migration-from-face.md) (HOVER control server hardening MIG-001).
 Feeds: 09 (avatar movement), 15 (phase placement), 16 (Q51–Q54, U30–U31). HOVER repo (new control routes).
 

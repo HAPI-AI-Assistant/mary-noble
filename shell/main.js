@@ -402,6 +402,8 @@ function buildTrayMenu() {
     { label: spawnedKernel ? "Restart Dev Kernel" : "Reload Window", click: () => (spawnedKernel ? void restartBackend() : reloadWindow()) },
     { type: "separator" },
     { label: "New Panel", click: () => panels.activate(panels.createPanel()) },
+    { label: "Auto-arrange panels", type: "checkbox", checked: placementEnabled(),
+      click: (item) => setPlacementEnabled(item.checked) },
     ...panelItems,
     ...(panelItems.length ? [{
       label: "Panels", submenu: [
@@ -575,6 +577,182 @@ function importHoverStateOnce() {
   }
 }
 
+
+// ---- panel actuator (shell.panel capability execution side) -------------------
+// canonical commands arrive from the renderer bridge (ui.panel.command on the bus).
+// q/html resolution and duplicate suppression are execution-side concerns — same
+// split as legacy server/browser.py, except pages.publish is a separate follow-up capability.
+const https = require("https");
+
+function httpsGetText(url, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { "User-Agent": "Mozilla/5.0" }, timeout: timeoutMs }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return resolve(httpsGetText(new URL(res.headers.location, url).toString(), timeoutMs));
+      }
+      let body = "";
+      res.on("data", (c) => { body += c; if (body.length > 2 << 20) req.destroy(); });
+      res.on("end", () => resolve(body));
+    });
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", reject);
+  });
+}
+
+async function resolveYoutubeUrl(query) {
+  try {
+    const page = await httpsGetText(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`);
+    const ids = [...page.matchAll(/"videoId":"([\w-]{11})"/g)].map((m) => m[1]);
+    const unique = [...new Set(ids)];
+    if (unique.length) return `https://www.youtube.com/watch?v=${unique[0]}`;
+  } catch (e) {
+    console.error(`[panel-actuator] youtube search failed: ${e.message}`);
+  }
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+}
+
+// duplicate-open suppression: opening panels is user-visible, so repeats of the
+// same target inside the window are absorbed here rather than by prompt wording.
+const OPEN_HISTORY = new Map();
+const OPEN_DEDUPE_S = 120;
+
+function urlIdentity(url) {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    if (host === "youtu.be" || host.endsWith("youtube.com")) {
+      const vid = host === "youtu.be" ? u.pathname.split("/")[1] : u.searchParams.get("v");
+      if (vid && /^[\w-]{11}$/.test(vid)) return `youtube:${vid}`;
+    }
+    return `${u.protocol}//${host}${u.pathname.replace(/\/$/, "") || "/"}${u.search}`;
+  } catch {
+    return url.trim().toLowerCase();
+  }
+}
+
+function openGuard(identity) {
+  const last = OPEN_HISTORY.get(identity);
+  const now = Date.now() / 1000;
+  if (last != null && now - last < OPEN_DEDUPE_S) return "duplicate open suppressed";
+  for (const rec of panels.allPanels()) {
+    if (rec.url && urlIdentity(rec.url) === identity) return `panel ${rec.id} already shows it`;
+  }
+  return "";
+}
+
+function rememberOpen(identity) {
+  const now = Date.now() / 1000;
+  OPEN_HISTORY.set(identity, now);
+  for (const [key, ts] of OPEN_HISTORY) if (now - ts > OPEN_DEDUPE_S) OPEN_HISTORY.delete(key);
+}
+
+async function executePanelControl(command) {
+  if (!command || typeof command.action !== "string") return { ok: false, error: "invalid panel command" };
+  const action = command.action;
+  try {
+    if (action === "list") {
+      const wins = panels.allPanels().map(panels.windowSummary);
+      return { ok: true, action, note: wins.length
+        ? `panels: ${wins.map((w) => `${w.id}=${w.url || ""} (${w.mode})`).join("; ")}`
+        : "no panels open" };
+    }
+    if (action === "open" || action === "navigate") {
+      let url = command.url || null;
+      if (!url && command.q) url = await resolveYoutubeUrl(command.q);
+      if (!url || !/^https?:\/\//.test(url)) return { ok: false, error: "no valid url to open" };
+      if (action === "open") {
+        const identity = urlIdentity(url);
+        const guarded = openGuard(identity);
+        if (guarded) return { ok: true, action, note: `open absorbed: ${guarded}` };
+        const rec = panels.createPanel({ url });
+        rememberOpen(identity);
+        return { ok: true, action, note: `opened panel ${rec.id} -> ${url}` };
+      }
+      const rec = panels.findPanel(command.id);
+      if (!rec) return { ok: false, error: "no such panel" };
+      rec.win.webContents.send("panel:navigate", url);
+      rec.url = url;
+      panels.persistPanels();
+      return { ok: true, action, note: `panel ${rec.id} now at ${url}` };
+    }
+    if (action === "close" || action === "focus") {
+      const rec = panels.findPanel(command.id);
+      if (!rec) return { ok: false, error: "no such panel" };
+      if (action === "close") rec.win.close();
+      else panels.activate(rec);
+      return { ok: true, action, note: `${action} panel ${rec.id}` };
+    }
+    if (action === "set_mode") {
+      const rec = panels.findPanel(command.id);
+      if (!rec) return { ok: false, error: "no such panel" };
+      if (command.mode !== "compact" && command.mode !== "expanded") return { ok: false, error: "mode: compact|expanded" };
+      panels.setPanelMode(rec, command.mode);
+      return { ok: true, action, note: `panel ${rec.id} -> ${command.mode}` };
+    }
+    return { ok: false, error: `unsupported panel action ${action}` };
+  } catch (e) {
+    return { ok: false, error: `${e.name}: ${e.message}`.slice(0, 200) };
+  }
+}
+
+ipcMain.handle("shell:panel-control", (_e, command) => executePanelControl(command));
+
+
+// ---- placement engine supervision (spec/20 v1, P1.3) -------------------------
+// geometry-first auto-arrange as a shell-spawned child process. user-switched from
+// the tray (AWP-012); off = no polling at all. token/port go as env so the engine
+// never has to guess where the control secret lives.
+let placementProc = null;
+
+function placementEnabled() {
+  return state.load().layoutEnabled !== false;
+}
+
+function spawnPlacement() {
+  if (placementProc || !placementEnabled()) return;
+  if (!fs.existsSync(PYTHON_BIN)) {
+    console.error(`[placement] python missing at ${PYTHON_BIN}`);
+    return;
+  }
+  let token = "";
+  try { token = fs.readFileSync(controlTokenPath(), "utf8").trim(); } catch {}
+  if (!token) return; // control server not up yet — retried on next toggle/restart
+  const child = spawn(PYTHON_BIN, [path.join(__dirname, "placement.py")], {
+    cwd: __dirname,
+    env: {
+      ...process.env,
+      FACE_CONTROL_TOKEN: token,
+      FACE_CONTROL_PORT: String(CONTROL_PORT),
+      FACE_CONTROL_TOKEN_FILE: controlTokenPath(),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: false,
+  });
+  child.stdout.pipe(backendLogStream());
+  child.stderr.pipe(backendLogStream());
+  child.on("exit", (code) => {
+    console.log(`[placement] engine exited (${code})`);
+    if (placementProc === child) placementProc = null;
+  });
+  child.on("error", (error) => console.error(`[placement] spawn failed: ${error.message}`));
+  placementProc = child;
+}
+
+function killPlacement() {
+  if (!placementProc) return;
+  const child = placementProc;
+  placementProc = null;
+  child.kill("SIGTERM");
+}
+
+function setPlacementEnabled(on) {
+  state.save({ layoutEnabled: Boolean(on) });
+  if (on) spawnPlacement();
+  else killPlacement();
+  buildTrayMenu();
+}
+
 // ---- cursor gaze bridge ---------------------------------------------------
 let cursorPoll = null;
 let lastCursorKey = null;
@@ -683,6 +861,7 @@ app.whenReady().then(async () => {
   importHoverStateOnce();
   createTray();
   startControlServer();
+  spawnPlacement();
   busHealthy = await ensureBackend();
   watchBusRecovery();
   createWindow();
@@ -704,6 +883,7 @@ app.on("window-all-closed", () => {
   // Menu-bar resident app: no-window is not quit on macOS.
 });
 app.on("before-quit", () => {
+  killPlacement();
   panels.shutdown();
   if (kui) kui.close();
   if (spawnedKernel) spawnedKernel.kill("SIGTERM");

@@ -117,16 +117,16 @@ Tier/domain per SPEC §11 and Q16 (v1 write scope = calendar, reminders, notes, 
 | implementation | validated command → bus `ui.hud.command` → shell executes, outcome returns via `ui.hud.outcome` [FACE-LEGACY `hud.py` validation logic ported nearly verbatim — it is battle-tested] |
 | notes | `quit` is **never** auto-approved (constraint forced in kernel: quit requires human even with standing order) [ASSUMPTION]. Undo is intentionally not claimed in P0.11: correct undo needs shell state capture (prior bounds/mode/visibility) in the receipt path and remains P1+ design work; until then `undo.py` is absent rather than pretending approximate inverses are truth. |
 
-### 4.2 `hover.browser` (T1)
+### 4.2 `shell.panel` (T1) — implemented P1.3, supersedes the `hover.browser` plan
 
 | field | value |
 |---|---|
 | risk | T1 reversible (close/navigate panels; closing loses panel state — mild) |
-| permissions | `hover.panels:write` |
-| summary | Open/navigate/close/focus floating web panels; author small local pages |
-| implementation | port of legacy `browser.py` incl. youtube `q` resolution and `html` page authoring (pages served with CSP, 00 §6.3). **Requires HOVER control API hardening first** (16-T4): shared-secret header + binding check, or the capability wraps launching its own panels |
-| network | `www.youtube.com` (for q-resolution scrape — direct legacy method) |
-| notes | authored `html` is external-trust output |
+| permissions | `shell.panel:write` |
+| summary | Open/navigate/focus/mode/list/close floating web panels — Mary's merged HOVER windows |
+| implementation | worker canonicalizes the legacy `browser.py` contract (action aliases, url/q validation); core dispatches `ui.panel.command` on the bus, the shell actuates on the merged panel windows and reports `ui.panel.outcome` — same pattern as `shell.hud`. youtube `q` resolution and duplicate-open suppression are execution-side in the shell (as legacy). The panel control API hardening (16-T4) is satisfied by the merged shell's bearer-token control server |
+| network | `www.youtube.com` — actuator-side q-resolution scrape, not worker network |
+| notes | v1 deviations, explicit not silent: `html`/pages.publish stays out (its own capability per spec/14); undo is absent for the same reason as `shell.hud` — bus-actuated capabilities have no undo dispatch path yet; the capability was named `shell.panel` rather than `hover.browser` because the merge retires the HOVER name (Adam 2026-12-10) |
 
 ### 4.3 `calendar.*` — domain calendar (SPEC §11 row 1)
 
@@ -218,7 +218,7 @@ Covered in §3. Registry RPC: `capability.list/describe/execute/dry_run/undo` (0
 | manifest invalid at load | capability inactive, error surfaced in health; system continues |
 | worker crashes | `cap.failed`; counts toward capability error stats; probation unaffected (only successful uses decrement) |
 | schema/output violation | treated as cap bug: failed + flagged in digest |
-| HOVER offline | `hover.browser` returns honest failure note, never raises [FACE-LEGACY] |
+| panels unavailable | `shell.panel` reports honest failure note, never raises [FACE-LEGACY] |
 | undo unavailable (expired) | plain answer + what manual steps remain |
 
 ## 8. Security and privacy

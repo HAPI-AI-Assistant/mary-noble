@@ -1,0 +1,15 @@
+schema_version = 1
+id = "shell.panel"
+version = "1.0.0"
+summary = "Open, navigate, focus, resize-mode, list, or close web panels (Mary's floating webview windows)"
+origin = "builtin"
+risk = "T1"
+reversible = true
+supports_dry_run = true
+permissions = ["shell.panel:write"]
+network = []
+secrets = []
+output_sensitivity = "personal"
+output_trust = "own_memory"
+timeout_s = 5
+rate_limit = { max = 10, per_s = 60 }

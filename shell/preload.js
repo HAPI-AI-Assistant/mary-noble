@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld("faceShell", {
   setMode: (m) => ipcRenderer.send("shell:set-mode", m),
   setGazeMode: (m) => ipcRenderer.send("shell:gaze-mode", m),
   controlHud: (command) => ipcRenderer.invoke("shell:hud-control", command),
+  controlPanel: (command) => ipcRenderer.invoke("shell:panel-control", command),
   approvalRespond: (request, decision, options) => ipcRenderer.invoke("shell:approval-respond", request, decision, options),
   summonApprover: () => ipcRenderer.invoke("shell:summon-approver"),
   activate: () => ipcRenderer.send("shell:activate"),

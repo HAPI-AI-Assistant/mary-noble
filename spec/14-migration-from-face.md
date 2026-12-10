@@ -36,16 +36,19 @@ The file-by-file port map from `AI/Assistant/Face` and `AI/Assistant/Hover` into
 | `web/index.html`, `web/app.js` (723 ln) | `shell/renderer/` | port: avatar, gaze (both modes), lighting, HUD chrome, cognition panel — rewired from legacy WS message shapes to event topics (00 §7); resource dashboard now via `system.resources` capability instead of `/api/resources` |
 | `web/gallery.*` | `shell/renderer/` | verbatim |
 
-## 4. Port map: HOVER
+## 4. Port map: HOVER — SUPERSEDED 2026-12-10 (merge, not coexistence)
 
-HOVER stays a separate app (it's useful independently). Changes needed in the HOVER repo itself:
+The original decision here was "HOVER stays a separate app (it's useful independently)". Adam reversed it on 2026-12-10: **HOVER is merged into the Mary shell** — one Electron process, one tray icon, no duplicated window mechanics. Panels are Mary's interface to the user, so they live inside her shell, driven by the `shell.panel` capability through the kernel gate (spec/09 §3.7). The standalone `AI/Assistant/Hover` folder is archived (deprecation note in its AGENTS.md), not deleted.
 
-| Change | Why | Where |
-|---|---|---|
-| shared-secret check on control API (`x-hover-token` header vs token file `~/Library/Application Support/FACE/run/hover.token`) | 16-T4: today any local web page can drive panels | `Hover/main.js` control server; token read once at start |
-| keep everything else | it works; window mechanics lessons documented in its AGENTS.md are already correct | — |
+What the merge carried over, satisfying the old rows:
 
-MIG-001: the HOVER change is a change to the HOVER project — it gets its own commit there, referenced from this project's roster, not smuggled in.
+| Change | How it landed |
+|---|---|
+| control API authentication (16-T4) | bearer token in userData 0600 already existed in late HOVER; the merged shell's control server keeps it — closed |
+| window mechanics lessons (L8 etc.) | deduped into `shell/windowKit.js`, shared by HUD avatar and panels |
+| panel state | one-time import of the standalone HOVER `state.json` on first merged launch |
+
+MIG-001: closed — there is no longer a separate HOVER project to change; the merge commit is this project's own.
 
 ## 5. Lessons that must survive (from legacy AGENTS.md files)
 

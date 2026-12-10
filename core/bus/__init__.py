@@ -90,6 +90,8 @@ EVENT_TOPICS = frozenset(
         # spec/00 §7.7 UI control
         "ui.hud.command",
         "ui.hud.outcome",
+        "ui.panel.command",
+        "ui.panel.outcome",
         "ui.panel.note",
     }
 )
@@ -103,6 +105,7 @@ COMMAND_NAMES = frozenset(
         "user.barge_in",
         "user.cancel",
         "ui.hud.outcome",
+        "ui.panel.outcome",
         "suggestion.accepted",
         "suggestion.dismissed",
     }

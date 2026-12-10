@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["command"],
+  "properties": {
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": {"enum": ["none", "open", "navigate", "close", "focus", "set_mode", "list"]},
+        "url": {"type": "string", "maxLength": 2000},
+        "q": {"type": "string", "maxLength": 200},
+        "id": {"type": "string", "maxLength": 40},
+        "mode": {"enum": ["compact", "expanded"]},
+        "reason": {"type": "string", "maxLength": 120}
+      }
+    }
+  }
+}

@@ -189,6 +189,18 @@ async function executeHudCommand(command, meta = {}) {
   }
 }
 
+async function executePanelCommand(command, meta = {}) {
+  let result = { ok: false, error: "shell bridge unavailable" };
+  if (shell?.controlPanel) result = await shell.controlPanel(command);
+  addThought(`PANEL · ${command.action}${command.id ? " " + command.id : ""}${result?.ok ? "" : ` — rejected: ${result?.error || "unknown"}`}`, "shell");
+  if (client) {
+    const outcome = { command, result };
+    if (meta.action_id) outcome.action_id = meta.action_id;
+    if (meta.capability) outcome.capability = meta.capability;
+    client.sendPanelOutcome(outcome).catch(() => {});
+  }
+}
+
 function handleHudCommand(command, meta = {}) {
   if (!command || command.action === "none") return;
   const action = typeof command.action === "string" ? command.action.trim().toLowerCase().replace(/[-\s]+/g, "_") : "";
@@ -289,6 +301,11 @@ function handleBusEvent(event) {
     case "ui.hud.command": {
       const wrapped = event.data?.command ? event.data : { command: event.data };
       handleHudCommand(wrapped.command, wrapped);
+      break;
+    }
+    case "ui.panel.command": {
+      const wrapped = event.data?.command ? event.data : { command: event.data };
+      void executePanelCommand(wrapped.command, wrapped);
       break;
     }
     default:

@@ -140,6 +140,10 @@ export class BusClient {
     return this.sendCommand("ui.hud.outcome", outcome);
   }
 
+  sendPanelOutcome(outcome) {
+    return this.sendCommand("ui.panel.outcome", outcome);
+  }
+
   _failPending(error) {
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();

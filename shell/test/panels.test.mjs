@@ -79,3 +79,47 @@ test("P1.3: panel teardown persists state synchronously before quit", () => {
   assert.match(panels, /persistPanelsSync/);
   assert.match(main, /SIGTERM/, "bare signals route to app.quit so before-quit persistence runs");
 });
+
+test("P1.3-B: shell.panel execution path is wired end to end in the shell", () => {
+  const preload = read("preload.js");
+  const app = read("renderer/app.mjs");
+  const busClient = read("renderer/bus-client.mjs");
+  const main = read("main.js");
+  assert.match(preload, /controlPanel: \(command\) => ipcRenderer\.invoke\("shell:panel-control", command\)/);
+  assert.match(app, /case "ui\.panel\.command"/);
+  assert.match(app, /client\.sendPanelOutcome\(outcome\)/);
+  assert.match(busClient, /sendCommand\("ui\.panel\.outcome", outcome\)/);
+  assert.match(main, /ipcMain\.handle\("shell:panel-control"/);
+  assert.match(main, /executePanelControl/);
+});
+
+test("P1.3-B: actuator ports the legacy execution-side guardrails", () => {
+  const main = read("main.js");
+  assert.match(main, /resolveYoutubeUrl/, "q resolves actuator-side as in legacy browser.py");
+  assert.match(main, /duplicate open suppressed|already shows it/, "duplicate-open suppression survives");
+  assert.doesNotMatch(main, /executeJavaScript/, "no arbitrary js execution anywhere");
+});
+
+test("P1.3-B: panel commands never execute javascript in the page and stay http(s)", () => {
+  const main = read("main.js");
+  const block = main.slice(main.indexOf("executePanelControl"));
+  assert.ok(block.includes("https?"), "actuator revalidates the url scheme itself");
+});
+
+test("P1.3-C: placement engine is shell-spawned, user-switched, and token-injected", () => {
+  const main = read("main.js");
+  const engine = read("placement.py");
+  assert.match(main, /spawnPlacement/);
+  assert.match(main, /FACE_CONTROL_TOKEN/, "control secret goes as env, not a guessed file path");
+  assert.match(main, /Auto-arrange panels/, "tray toggle — AWP-012 mode switching is a user action");
+  assert.match(main, /killPlacement\(\)/, "engine dies with the shell");
+  assert.match(engine, /FACE_CONTROL_TOKEN/);
+  assert.doesNotMatch(engine, /HOVER HUD\/control\.token"\)/, "no legacy-only token path remains as the default");
+});
+
+test("P1.3-C: placement engine keeps the stability-confirmed manual detection (false-positive fix)", () => {
+  const engine = read("placement.py");
+  assert.match(engine, /STARTUP_GRACE_S/);
+  assert.match(engine, /in motion — animation or user drag/);
+  assert.match(engine, /expected\[pid\] = dict/);
+});
