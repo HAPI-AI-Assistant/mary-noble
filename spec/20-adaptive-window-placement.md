@@ -169,6 +169,6 @@ Geometry mode's only new data is window rectangles — less than the S0 timeline
 | # | Question | Default | 
 |---|---|---|
 | ~~Q51~~ | **DECIDED 2026-12-07: before the other Phase-2 features** — it is pure UI, needs no cloud model, and is wanted early | — | — |
-| Q52 | May the helper depend on yabai when present (it's already on your machine for TabRecorder), or must everything work through plain macOS APIs only? | yabai-when-present + fallback |
-| Q53 | Content-aware mode: worth building at all in v1 of this feature, or geometry-only first with content mode deferred until it proves insufficient? | geometry v1, content mode specced but built second |
-| Q54 | Should edge-docked panels auto-undock when space reappears, or stay docked until you undock them? | auto-undock |
+| ~~Q52~~ | **DECIDED 2026-12-10: yabai-when-present + plain-macOS fallback** | — |
+| ~~Q53~~ | **DECIDED 2026-12-10: geometry v1 first; content mode specced, built only if geometry proves insufficient** | — |
+| ~~Q54~~ | **DECIDED 2026-12-10: auto-undock when free space reappears** | — |

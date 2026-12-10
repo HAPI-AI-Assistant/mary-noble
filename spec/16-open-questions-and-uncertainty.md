@@ -52,9 +52,9 @@ Q1–Q16 are recorded in SPEC §15 and applied as listed in [README §6](./READM
 | Q49 | Media-analysis model route | 19 §12 | local-only v1; cloud only after explicit per-source opt-in | cloud-assisted media analysis |
 | Q50 | AI media editor placement | 19 §12 | experimental post-P3/optional work package, not core MVP | separate Zettelkasten project / Phase 2 spike |
 | Q51 | Window placement phase | 20 §11 | Phase 2 with P2.8 | **earlier — before the other Phase-2 features (2026-12-07)** |
-| Q52 | Helper may use yabai when present | 20 §11 | yabai-when-present + plain-macOS fallback | macOS APIs only |
-| Q53 | Content-aware placement timing | 20 §11 | geometry v1 first, content mode built second | both in v1 |
-| Q54 | Edge-docked panels auto-undock when space reappears | 20 §11 | auto-undock | stay docked until manual |
+| ~~Q52~~ | ~~Helper may use yabai when present~~ | 20 §11 | **DECIDED 2026-12-10: yabai-when-present + fallback** | — |
+| ~~Q53~~ | ~~Content-aware placement timing~~ | 20 §11 | **DECIDED 2026-12-10: geometry v1 first, content mode specced but deferred** | — |
+| ~~Q54~~ | ~~Edge-docked panels auto-undock~~ | 20 §11 | **DECIDED 2026-12-10: auto-undock when space reappears** | — |
 
 ### Spec edits needed (small, mechanical — flagged for transparency)
 
