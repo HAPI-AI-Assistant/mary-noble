@@ -1,4 +1,4 @@
-"""KER-T10/T11: model gateway enforcement — sensitivity, budget, routing, audit hygiene."""
+"""KER-T10/T11 + ARC-T12: model gateway enforcement — sensitivity, budget, routing, audit hygiene."""
 
 import asyncio
 import io
