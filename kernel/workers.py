@@ -189,23 +189,37 @@ async def _pump_stdout(
     lines: list[bytes] = []
     total = 0
     truncated = False
+    buf = b""
+
+    async def handle(line: bytes) -> None:
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            return
+        if isinstance(msg, dict) and msg.get("type") == "service_request":
+            await _mediate(proc, token, msg, service_handler)
+
     while True:
-        line = await proc.stdout.readline()  # type: ignore[union-attr]
-        if not line:
+        # chunk reads, not readline: a worker flooding without newlines must hit the byte cap
+        # just the same — readline would wait for a newline that never comes and never count the bytes
+        chunk = await proc.stdout.read(65536)  # type: ignore[union-attr]
+        if not chunk:
             break
-        total += len(line)
+        total += len(chunk)
         if total > output_cap:
             if not truncated:
                 truncated = True
                 _kill(proc)
-            continue
-        lines.append(line)
-        try:
-            msg = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(msg, dict) and msg.get("type") == "service_request":
-            await _mediate(proc, token, msg, service_handler)
+            continue  # drain to EOF without recording, exactly like the old bulk reader
+        buf += chunk
+        if b"\n" in buf:
+            *done, buf = buf.split(b"\n")
+            for part in done:
+                lines.append(part + b"\n")
+                await handle(part + b"\n")
+    if buf:
+        lines.append(buf)
+        await handle(buf)
     return b"".join(lines), truncated
 
 

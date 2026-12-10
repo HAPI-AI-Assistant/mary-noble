@@ -19,7 +19,13 @@ def real_cap_base() -> Path:
 def test_cap_t01_builtin_manifests_validate_and_tests_exist():
     reg = Registry.load(REPO_CAPS)
     assert reg.errors == []
-    assert {c.id for c in reg.all()} == {"shell.echo", "shell.hud"}
+    assert {c.id for c in reg.all()} == {
+        "shell.echo",
+        "shell.hud",
+        "calendar.create_event",
+        "calendar.list_events",
+        "calendar.move_event",
+    }
     for cap in reg.all():
         assert (cap.root / "tests").is_dir(), f"{cap.id}: builtin capability tests missing (CAP-T01)"
         assert list((cap.root / "tests").glob("test_*.py")), f"{cap.id}: empty test folder (CAP-T01)"
