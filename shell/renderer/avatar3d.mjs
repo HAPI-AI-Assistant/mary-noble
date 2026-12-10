@@ -10,7 +10,7 @@ export async function initAvatar3D({ compact }) {
       ttsEndpoint: null,
       lipsyncModules: ["en"],
       cameraView: compact ? "head" : "upper",
-      mixerGainSpeech: 3,
+      mixerGainSpeech: 0, // sound belongs to the PlaybackController <audio>; this channel is viseme-only
     });
     await head.showAvatar({
       url: "./assets/avatar.glb",
@@ -28,11 +28,33 @@ export async function initAvatar3D({ compact }) {
       lightSpotDispersion: 1.4,
     });
     node.classList.add("live");
+    async function speak(item) {
+      // Sound plays through the PlaybackController's <audio> element; this channel
+      // only drives the viseme animation on the same word timeline — the head's own
+      // speech gain is 0 at init, so nothing double-plays.
+      try {
+        const bytes = Uint8Array.from(atob(item.wav_b64), (c) => c.charCodeAt(0));
+        const audio = await head.audioCtx.decodeAudioData(bytes.buffer.slice(0));
+        head.speakAudio({
+          audio,
+          words: item.words || [],
+          wtimes: item.wtimes || [],
+          wdurations: item.wdurations || [],
+        });
+      } catch (err) {
+        console.warn("[avatar3d] speak failed:", err);
+      }
+    }
+    function stopSpeaking() {
+      try { head.stopSpeaking(); } catch { /* best-effort */ }
+    }
     let gazeTimer = null;
     const controller = {
       setMood(m) {
         try { head.setMood(m); } catch { /* mood list is open-ended */ }
       },
+      speak,
+      stopSpeaking,
       setCompact(isCompact) {
         try { head.setView(isCompact ? "head" : "upper"); } catch { /* view switch best-effort */ }
       },

@@ -6,7 +6,27 @@ import { initAvatar3D } from "./avatar3d.mjs";
 
 const $ = (id) => document.getElementById(id);
 const shell = globalThis.faceShell || null;
-const playback = new PlaybackController();
+const playback = new PlaybackController({
+  playerFactory(item) {
+    const bytes = (() => {
+      const raw = atob(item.event.data.wav_b64);
+      const out = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+      return out;
+    })();
+    const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+    const audio = new Audio(url);
+    return {
+      play: () => {
+        avatar3d?.speak(item.event.data);
+        return audio.play();
+      },
+      pause: () => { avatar3d?.stopSpeaking(); audio.pause(); },
+      set onended(cb) { audio.onended = cb; },
+      cleanup: () => { avatar3d?.stopSpeaking(); URL.revokeObjectURL(url); },
+    };
+  },
+});
 const approvals = new Map();
 let preOfflineStatus = null;
 let indicators = initialIndicatorState();
