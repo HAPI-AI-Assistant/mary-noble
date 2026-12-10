@@ -99,7 +99,7 @@ def _check_q17(profile: str) -> None:
             raise SandboxError(f"profile does not deny exec of {exe}")
 
 
-def core_profile(*, repo: Path, face_data: Path, vault: Path, face_kernel: Path) -> str:
+def core_profile(*, repo: Path, face_data: Path, vault: Path, face_kernel: Path, python_exe: str | None = None) -> str:
     _require_platform()
     values = {
         "REPO": real_path(repo),
@@ -108,7 +108,7 @@ def core_profile(*, repo: Path, face_data: Path, vault: Path, face_kernel: Path)
         "FACE_KERNEL": real_path(face_kernel),
     }
     profile = render(_template("core.sb.tmpl"), values)
-    exes, py_roots = interpreter_paths()
+    exes, py_roots = interpreter_paths(python_exe)
     interp = "".join(render(' (subpath "<P>")', {"P": r}) for r in py_roots)
     interp = (
         "(allow file-read*"
@@ -147,12 +147,27 @@ def interpreter_paths(python_exe: str | None = None) -> tuple[list[str], list[st
     interpreter, posix_spawn with SETEXEC), so that binary is part of "the entrypoint" and allowed too.
     """
     exe = real_path(python_exe or sys.executable)
-    prefix = real_path(sys.base_prefix)
     exes = [exe]
+    roots = set()
+    try:
+        out = subprocess.check_output(
+            [
+                python_exe or sys.executable,
+                "-c",
+                "import sys, sysconfig; print(sys.base_prefix); print(sysconfig.get_paths()['purelib'])",
+            ],
+            text=True,
+        ).splitlines()
+        prefix = real_path(out[0].strip())
+        roots.add(real_path(out[1].strip()))
+    except (OSError, subprocess.CalledProcessError, IndexError):
+        prefix = real_path(sys.base_prefix)
+    roots.add(prefix)
     app = os.path.join(prefix, "Resources", "Python.app", "Contents", "MacOS", "Python")
     if os.path.isfile(app):
         exes.append(real_path(app))
-    return exes, sorted({prefix, os.path.dirname(exe)})
+    roots.add(os.path.dirname(exe))
+    return exes, sorted(roots)
 
 
 def worker_profile(

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from kernel import sandbox
+from kernel.errors import KernelError
 from kernel.registry import Capability
 
 OUTPUT_CAP_BYTES = 1 << 20  # spec/02 §10: 1 MiB [ASSUMPTION in spec]
@@ -85,6 +86,7 @@ async def run_worker(
     timeout_s: float | None = None,
     output_cap: int = OUTPUT_CAP_BYTES,
     python_exe: str | None = None,
+    service_handler: Callable[[str, dict], Any] | None = None,
 ) -> WorkerOutcome:
     token = new_call_token()
     # Worker temp dirs live OUTSIDE the kernel tree: worker.sb denies everything under <FACE_KERNEL>.
@@ -135,8 +137,8 @@ async def run_worker(
         with contextlib.suppress(BrokenPipeError, ConnectionResetError):
             proc.stdin.write((json.dumps(call) + "\n").encode())
             await proc.stdin.drain()
-            proc.stdin.close()
-        out_task = asyncio.ensure_future(_read_capped(proc.stdout, output_cap, lambda: _kill(proc)))
+        # stdin stays open: service_response frames are written while the worker runs (CAP-011a)
+        out_task = asyncio.ensure_future(_pump_stdout(proc, token, output_cap, service_handler))
         err_task = asyncio.ensure_future(_read_capped(proc.stderr, STDERR_CAP_BYTES))
         try:
             async with asyncio.timeout(timeout):
@@ -156,6 +158,9 @@ async def run_worker(
                 duration_ms=int((time.monotonic() - t0) * 1000),
                 stderr_tail=await _tail(err_task),
             )
+        finally:
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError, OSError):
+                proc.stdin.close()
         stderr_tail = await _tail(err_task)
         outcome = _parse(stdout, token)
         outcome.truncated = truncated
@@ -169,6 +174,82 @@ async def run_worker(
     finally:
         profile_path.unlink(missing_ok=True)
         shutil.rmtree(worker_tmp, ignore_errors=True)
+
+
+async def _pump_stdout(
+    proc: asyncio.subprocess.Process,
+    token: str,
+    output_cap: int,
+    service_handler: Callable[[str, dict], Any] | None,
+) -> tuple[bytes, bool]:
+    """Read worker stdout line by line so service requests can be mediated while the worker still runs.
+
+    Bytes are capped exactly as the previous bulk reader: overflow kills the worker once, then we drain to EOF.
+    """
+    lines: list[bytes] = []
+    total = 0
+    truncated = False
+    buf = b""
+
+    async def handle(line: bytes) -> None:
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            return
+        if isinstance(msg, dict) and msg.get("type") == "service_request":
+            await _mediate(proc, token, msg, service_handler)
+
+    while True:
+        # chunk reads, not readline: a worker flooding without newlines must hit the byte cap
+        # just the same — readline would wait for a newline that never comes and never count the bytes
+        chunk = await proc.stdout.read(65536)  # type: ignore[union-attr]
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > output_cap:
+            if not truncated:
+                truncated = True
+                _kill(proc)
+            continue  # drain to EOF without recording, exactly like the old bulk reader
+        buf += chunk
+        if b"\n" in buf:
+            *done, buf = buf.split(b"\n")
+            for part in done:
+                lines.append(part + b"\n")
+                await handle(part + b"\n")
+    if buf:
+        lines.append(buf)
+        await handle(buf)
+    return b"".join(lines), truncated
+
+
+async def _mediate(
+    proc: asyncio.subprocess.Process,
+    token: str,
+    msg: dict[str, Any],
+    service_handler: Callable[[str, dict], Any] | None,
+) -> None:
+    """Answer one worker service_request on its stdin. Forged-token frames are dropped silently:
+    _parse will fail the worker on token mismatch anyway, and answering would serve the forgery."""
+    response: dict[str, Any] = {"type": "service_response", "id": msg.get("id")}
+    if not secrets.compare_digest(str(msg.get("token", "")), token):
+        return
+    service = str(msg.get("service", ""))[:120]
+    payload = msg.get("payload") if isinstance(msg.get("payload"), dict) else {}
+    if service_handler is None:
+        response.update(ok=False, code="helper.unavailable", message="host services are not available")
+    else:
+        try:
+            result = await service_handler(service, payload)
+            response.update(ok=True, result=result)
+        except KernelError as e:
+            response.update(ok=False, code=e.code, message=(e.user_message or e.message)[:300])
+        except Exception as e:
+            response.update(ok=False, code="cap.failed", message=f"{type(e).__name__}"[:120])
+    with contextlib.suppress(BrokenPipeError, ConnectionResetError, OSError):
+        if proc.stdin:
+            proc.stdin.write((json.dumps(response) + "\n").encode())
+            await proc.stdin.drain()
 
 
 async def _tail(task: asyncio.Future[tuple[bytes, bool]]) -> str:
@@ -196,6 +277,8 @@ def _parse(stdout: bytes, token: str) -> WorkerOutcome:
             return WorkerOutcome("error", token, error_code="cap.failed", error_message="output after final line")
         if msg.get("type") == "progress":
             progress.append(str(msg.get("message", ""))[:500])
+        elif msg.get("type") == "service_request":
+            continue  # mediated live by the pump; nothing to record in the outcome
         elif msg.get("type") in ("result", "error"):
             final = msg
         else:

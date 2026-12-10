@@ -49,11 +49,21 @@ CAP-003: **idempotency**: the kernel passes `idempotency_key` when the core supp
 ```
 kernel → spawn: sandbox-exec -f worker.sb /usr/bin/env python3 run.py
 stdin (json lines):  {"type":"call","token":"tok_…","args":{…},"dry_run":false,"secrets":{"x":"…"}}
+                     then, per service request: {"type":"service_response","id":"srv_N","ok":true,"result":{…}}
+                     or {"type":"service_response","id":"srv_N","ok":false,"code":"…","message":"…"}
 stdout (json lines): {"type":"progress","message":"…"}*
+                     {"type":"service_request","token":"tok_…","id":"srv_N","service":"eventkit.write","payload":{…}}*
                      {"type":"result","output":{…},"receipt_data":{…},"undo":{…}}  — exactly once, last line
                      or {"type":"error","code":"…","message":"…","user_message":"…"}
 stderr → kernel log (capped)
 ```
+
+CAP-011a: **service mediation**: `ctx.host_service(name, payload)` emits a `service_request` and awaits the
+kernel's `service_response` on stdin. The kernel only serves services declared in the manifest `services` array;
+an undeclared request is answered with `ok:false, code:"policy.denied"` and audited. Mediation never grants the
+worker new channels — requests and responses travel on the existing stdin/stdout pipes, so the sandbox profile
+is unchanged. `eventkit.write`/`eventkit.read` are routed to the helper act channel; a missing helper answers
+`ok:false, code:"helper.unavailable"`.
 
 CAP-010: the kernel validates: token matches the spawn, output validates against `schema/output.json`, result arrives within `timeout_s`. Violations ⇒ `cap.failed`/`cap.timeout`; misbehaving workers are killable at any time.
 CAP-011: **host services**: some capabilities need things only the helper/kernel can do. They don't do it themselves — they call `ctx.host_service`:

@@ -55,6 +55,10 @@
     "dry_run_summary": {
       "type": "string",
       "maxLength": 1000
+    },
+    "idempotent_replay": {
+      "type": "boolean",
+      "description": "CAP-003: true when the result is a replay of an earlier execution with the same idempotency key; no new side effect happened."
     }
   },
   "allOf": [

@@ -58,7 +58,14 @@ final class ChannelTests: XCTestCase {
             }
         }
         XCTAssertTrue(cal.writes.isEmpty)
-        XCTAssertThrowsError(try h.handle(.act, "context.now", [:]))  // and core-only reads are not on act
+        XCTAssertThrowsError(try h.handle(.act, "context.now", [:]))  // context.now stays read-channel only
+    }
+
+    func testActChannelServesEventkitRead() throws {
+        // spec/07 CAP-011: the kernel-only act channel routes both eventkit.read and .write for capabilities.
+        let (h, _, _) = makeHelper()
+        let out = try h.handle(.act, "eventkit.read", ["kind": "events", "start": "2026-01-01T00:00:00Z", "end": "2026-01-02T00:00:00Z"])
+        XCTAssertNotNil(out["events"])
     }
 
     func testReadStatusHidesDenylistState() throws {

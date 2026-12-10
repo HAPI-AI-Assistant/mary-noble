@@ -31,6 +31,7 @@ RECORD_SCHEMAS: dict[str, str | None] = {
     "workshop_stage": None,
     "sense_toggle": None,
     "egress": None,
+    "service_call": None,
     "system": None,
     "checkpoint": None,
 }

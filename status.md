@@ -2,23 +2,21 @@
 
 > The single source of truth for where this project stands. Updated by the project owner; never silently mutated by a codebase.
 
-Last updated: `2026-12-09`
+Last updated: `2026-12-10`
 
 ---
 
 ## Phase
 
-Current: **Phase 0 implementation** — P0.1–P0.12 all merged on `main` (PR #14 hotfix + PR #15 eval harness merged 2026-12-09, merge commits `fd3a4b0`/`159a127`). Next: optional human validation, then Phase 0 closeout. Development sessions run locally in this repo on Adam's Mac (Q32 decided 2026-12-08).
+Current: **Phase 1 implementation** — Phase 0 closed (P0.1–P0.12 merged; closeout PR #16 merged: test-reference checker + spec-label coverage). P1.2 in flight: PR #18 adds `calendar.create/list/move_event` with the CAP-011a kernel-mediated EventKit service bridge (hermetic fake-helper integration tests 5/5 green locally). PR #17 (persona dev bridge) merged. Development sessions run locally in this repo on Adam's Mac (Q32 decided 2026-12-08).
 
 ## Next step
 
+- [ ] Merge PR #18 when CI green (calendar.* + service bridge).
+- [ ] Remaining P1.2: `calendar.cancel_event` + CAP-T08 (invitee cancel ⇒ T2 ask), `ev_dentist_thursday` golden eval, first standing-order decision.
+- [ ] Investigate: full local pytest run stalls around 31% in the p12-dev worktree (5/5 bridge tests and eval individually green; CI is the arbiter).
 - [ ] Optional human validation: run `Dashboard/2026-12-09_p011-manual-test-cases.md` (safe echo first; reject/hide/quit cases only when acceptable).
-- [ ] Pending questions Q30–Q34 (spec/16 §2): mail backend, spec-edit protection, vault location, hotkey — none blocking P0.12. Q32 decided 2026-12-08: implementation sessions run locally in this repo on Adam's Mac.
-
-- [ ] Review `spec/17-dj-mode.md` (new, Draft v0.1) and answer Q35–Q39 (spec/16 §2); notably Q36 (taint treatment of screen descriptor) and Q39 (Spotify AI-ingestion clause). Not blocking Phase 0; DJ is Phase 2 (P2.8, spike first).
-- [ ] Review `spec/18-discord-moment-share.md` (new, Draft v0.1) and answer Q40–Q44 (spec/16 §2); notably Q40 (Discord as a new egress surface beyond Mac+Telegram) and Q41 (approval tier for screen shares). Not blocking Phase 0; proposed Phase 2.
-- [ ] Review `spec/19-ai-media-editor.md` (new, Draft v0.1) and answer Q45–Q50 (spec/16 §2); notably Q45 (input legality/boundary) and Q50 (placement — proposed experimental, post-P3). Not blocking Phase 0.
-- [ ] Review `spec/20-adaptive-window-placement.md` (new, Draft v0.1) and answer Q51–Q54 (spec/16 §2). Your four decisions of 2026-12-07 are baked in (triggers, both-depths-switchable, both window kinds, pin + full decision logging). Not blocking Phase 0; proposed Phase 2.
+- [ ] Pending questions Q30–Q54 (spec/16 §2) — none blocking P1.2.
 
 ## Blockers
 

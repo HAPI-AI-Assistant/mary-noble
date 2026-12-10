@@ -1,0 +1,15 @@
+schema_version = 1
+id = "calendar.list_events"
+version = "1.0.0"
+summary = "List events in a time range through the EventKit helper"
+origin = "builtin"
+risk = "T0"
+reversible = true
+supports_dry_run = true
+permissions = ["eventkit.calendar:read"]
+network = []
+secrets = []
+services = ["eventkit.read"]
+output_sensitivity = "personal"
+output_trust = "own_memory"
+timeout_s = 10

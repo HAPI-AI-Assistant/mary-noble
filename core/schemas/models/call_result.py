@@ -45,3 +45,9 @@ class CallResult(BaseModel):
     receipt: receipt_1.Receipt | None = None
     error: common.ErrorObject | None = None
     dry_run_summary: Annotated[str | None, Field(max_length=1000)] = None
+    idempotent_replay: Annotated[
+        bool | None,
+        Field(
+            description="CAP-003: true when the result is a replay of an earlier execution with the same idempotency key; no new side effect happened."
+        ),
+    ] = None
