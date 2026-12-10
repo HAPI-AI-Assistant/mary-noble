@@ -54,6 +54,15 @@ def _clean_url(raw):
     if not isinstance(raw, str):
         return None
     url = raw.strip()
+    # Small models routinely drop the scheme ("example.com") — a bare host/path is
+    # unambiguous intent, so canonicalize to https rather than binning the command.
+    if url and "://" not in url and not url.startswith(("about:", "data:", "javascript:")):
+        # …but only when it is host-shaped (has a dot or is localhost/an IP) — a bare
+        # word is a search-ish hallucination, not a url.
+        hostish = "." in url.split("/")[0] or url.split("/")[0].split(":")[0] in {"localhost", "127.0.0.1"}
+        if not hostish:
+            return None
+        url = "https://" + url
     if len(url) > MAX_URL_CHARS or not _URL_RE.match(url) or any(c in url for c in " \t\r\n\"'"):
         return None
     return url

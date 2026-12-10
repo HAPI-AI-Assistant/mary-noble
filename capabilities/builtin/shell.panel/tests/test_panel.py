@@ -29,6 +29,7 @@ def test_open_requires_url_or_query():
     assert run({"action": "open", "q": "lofi beats"}) == {"action": "open", "q": "lofi beats"}
     assert run({"action": "open"}) == {"action": "none"}
     assert run({"action": "open", "url": "notaurl"}) == {"action": "none"}
+    assert run({"action": "open", "url": "example.com"}) == {"action": "open", "url": "https://example.com"}
     assert run({"action": "open", "url": "javascript:alert(1)"}) == {"action": "none"}
 
 
