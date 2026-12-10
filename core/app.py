@@ -495,8 +495,8 @@ class Core:
             for uncertainty in output.get("uncertainty", []):
                 await self.bus.emit("turn.uncertainty", uncertainty, **meta)
             handoff = output.get("handoff")
-            if not handoff and deterministic_actions(text, {"shell.echo", "shell.hud"}):
-                # P0.11 narrow router safety-net: explicit echo/HUD commands must not depend on
+            if not handoff and deterministic_actions(text, {"shell.echo", "shell.hud", "shell.panel"}):
+                # P0.11 narrow router safety-net: explicit echo/HUD/panel commands must not depend on
                 # whether a small local model happens to emit the handoff key. This only routes;
                 # planning, policy, approval and execution remain Doer/kernel responsibilities.
                 handoff = {"request": text, "expected_duration": "short"}
