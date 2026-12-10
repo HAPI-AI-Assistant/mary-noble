@@ -46,6 +46,10 @@ function hookGuestPopups() {
       }
       return { action: "deny" };
     });
+    // Panels must look like desktop Chrome, not Electron — otherwise sites like
+    // Spotify serve the mobile/limited player or a get-the-app fallback page.
+    const ua = contents.getUserAgent().replace(/\s*Electron\/\S+/, "");
+    contents.setUserAgent(ua);
   });
 }
 
